@@ -1,0 +1,32 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Models / caches (never commit weights)
+/data/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+.hf-cache/
+
+# Logs / OS / IDE
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

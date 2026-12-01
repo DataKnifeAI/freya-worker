@@ -1,0 +1,27 @@
+[package]
+name = "freya-worker"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/DataKnifeAI/freya-worker"
+authors = ["DataKnifeAI"]
+description = "Freya diffusion worker (OpenAI images API + LoRA/checkpoint install; GPU via Diffusers engine)"
+
+[[bin]]
+name = "freya-worker"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util", "process"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+libc = "0.2"

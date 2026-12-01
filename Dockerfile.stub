@@ -1,0 +1,18 @@
+# Stub worker (no GPU / no Diffusers). Useful for CI wiring and non-GPU hosts.
+# Generate returns a stub PNG when FREYA_ENGINE_URL is unset.
+# Build: docker build -f Dockerfile.stub -t freya-diffusion-worker:stub .
+
+FROM rust:1.88-bookworm AS builder
+WORKDIR /src
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY src ./src
+RUN cargo build --release
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=builder /src/target/release/freya-worker /usr/local/bin/freya-worker
+USER nonroot:nonroot
+ENV FREYA_WORKER_PORT=8091 \
+    FREYA_MODELS_DIR=/models
+EXPOSE 8091
+ENTRYPOINT ["/usr/local/bin/freya-worker"]
+CMD ["--port", "8091", "--models-dir", "/models"]

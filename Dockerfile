@@ -5,11 +5,11 @@
 # Stub-only (no GPU) is Dockerfile.stub for CI/wiring.
 # cargo-chef on the Rust builder; pytorch/pip stages unchanged.
 # Do NOT copy rust-toolchain.toml into these stages: that file asks for
-# channel=stable + rustfmt/clippy, while rust:1.88-bookworm only has 1.88 —
-# rustup would re-download on every planner rebuild (any src change).
+# channel=stable + rustfmt/clippy, which would rustup-download away from the
+# pinned image toolchain on every planner rebuild (any src change).
 # Do NOT add a `# syntax=docker/dockerfile:…` line (GitLab rootless buildkit).
 
-FROM rust:1.88-bookworm AS chef
+FROM rust:1.89-bookworm AS chef
 WORKDIR /src
 RUN cargo install cargo-chef --locked --version 0.1.72
 

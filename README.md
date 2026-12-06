@@ -4,7 +4,7 @@
 
 **Freya diffusion worker** — the GPU-side HTTP facade for [DataKnifeAI](https://dataknife.ai) Freya. Serves OpenAI-shaped image/GIF generation, checkpoint + LoRA install jobs, and inventory for Studio sessions. This repo builds Harbor image **`library/freya-diffusion-worker`**.
 
-Called by **[freya-api](https://github.com/DataKnifeAI/freya-api)** (`FREYA_DIFFUSION_WORKER_URL`). Meta compose/pins and the full stack stay in [freya](https://github.com/DataKnifeAI/freya).
+Called by **[freya-api](https://github.com/DataKnifeAI/freya-api)** (`FREYA_DIFFUSION_WORKER_URL`). Meta compose/pins, stack docs, and the channel/compat scaffold live in [freya-web](https://github.com/DataKnifeAI/freya-web) (`deploy/compose/`, `docs/stack/`, `channels/`).
 
 ## What it is
 
@@ -31,7 +31,7 @@ freya-api talks to this worker over HTTP. Bearer auth when `FREYA_WORKER_TOKEN` 
 | `GET`/`POST` | `/v1/assets/jobs/{id}` / `…/cancel` | Job status / cancel |
 | `DELETE` | `/v1/assets` | Remove asset under models dir |
 
-Compat: treat as **api ^0.1 ↔ worker ^0.1** until the FOO-48 channel matrix is published from meta. Pin via `FreyaDiffusionWorker.spec.image` or Compose `FREYA_WORKER_IMAGE`.
+Compat: treat as **api ^0.1 ↔ worker ^0.1** until the FOO-48 channel matrix is published from [freya-web `channels/`](https://github.com/DataKnifeAI/freya-web/tree/main/channels). Pin via `FreyaDiffusionWorker.spec.image` or [Compose](https://github.com/DataKnifeAI/freya-web/tree/main/deploy/compose) `FREYA_WORKER_IMAGE`.
 
 Sister components: [freya-api](https://github.com/DataKnifeAI/freya-api), [freya-web](https://github.com/DataKnifeAI/freya-web), [freya-mcp](https://github.com/DataKnifeAI/freya-mcp), [freya-operator](https://github.com/DataKnifeAI/freya-operator).
 
@@ -65,7 +65,7 @@ docker build -t freya-diffusion-worker:local .
 docker build -f Dockerfile.stub -t freya-diffusion-worker:stub .
 ```
 
-Published image name: **`library/freya-diffusion-worker`** (Harbor). Operator / Compose pin the tag; this repo does not own cluster manifests.
+Published image name: **`library/freya-diffusion-worker`** (Harbor). Operator / [freya-web Compose](https://github.com/DataKnifeAI/freya-web/tree/main/deploy/compose) pin the tag; this repo does not own cluster manifests.
 
 ## Layout
 

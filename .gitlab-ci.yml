@@ -1,6 +1,6 @@
 # freya-worker — Harbor publish + semver release + selective FreyaDiffusionWorker deploy
 #
-# Source: GitHub DataKnifeAI/freya-worker → mirror → gitlab.com/dk-raas/dkai/tools/freya-worker
+# Source: GitHub DataKnifeAI/freya-worker → mirror → gitlab.com/dk-raas/dkai/freya/freya-worker
 # Harbor image stays library/freya-diffusion-worker (no rename).
 # Group CI vars (dk-raas/dkai): HARBOR_*, PRD_APPS_KUBECONFIG, FACELESS_CONFIG
 

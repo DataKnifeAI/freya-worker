@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,11 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+_ENGINE_DIR = Path(__file__).resolve().parent
+if str(_ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_ENGINE_DIR))
+from arch import ANIMA_BASE_REPO, pipeline_kind
 
 LOG = logging.getLogger("freya-engine")
 
@@ -89,27 +95,19 @@ def _parse_size(size: str | None) -> tuple[int, int]:
     return n, n
 
 
-def _looks_xl(model: str, base_model: str | None) -> bool:
-    blob = f"{model} {base_model or ''}".lower()
-    keys = (
-        "xl",
-        "sdxl",
-        "pony",
-        "illustrious",
-        "noobai",
-        "juggernaut",
-        "realvis",
-        "hassaku",
-        "wai-",
-    )
-    return any(k in blob for k in keys)
+def _anima_dtype():
+    if torch.cuda.is_available() and getattr(torch.cuda, "is_bf16_supported", lambda: False)():
+        return torch.bfloat16
+    return _dtype()
 
 
-def _looks_sd15(model: str, base_model: str | None) -> bool:
-    blob = f"{model} {base_model or ''}".lower()
-    if _looks_xl(model, base_model):
-        return False
-    return any(k in blob for k in ("sd 1.5", "sd1.5", "1.5", "dreamshaper_8", "dreamshaper_-_8"))
+def _freya_kind(pipe: Any) -> str:
+    tagged = getattr(pipe, "_freya_kind", None)
+    if tagged:
+        return str(tagged)
+    if _sdxl_pipeline(pipe):
+        return "xl"
+    return "sd15"
 
 
 def _resolve_model_path(model: str) -> str:
@@ -168,6 +166,72 @@ def _unload_locked() -> None:
         torch.cuda.empty_cache()
 
 
+def _load_anima(resolved: str, is_file: bool) -> Any:
+    """Cosmos + Qwen3 TE + Qwen VAE. Never from_single_file as SDXL (CLIP 500)."""
+    dtype = _anima_dtype()
+    device = _device()
+    try:
+        from diffusers import CosmosTransformer3DModel, ModularPipeline
+    except ImportError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Anima is Cosmos+Qwen, not SDXL CLIP. This engine needs "
+                f"diffusers>=0.40 (AnimaModularPipeline) and the Qwen3 0.6B text "
+                f"encoder + Qwen-Image VAE from {ANIMA_BASE_REPO}. {e}"
+            ),
+        ) from e
+    LOG.info("loading anima modular pipeline base=%s file=%s", ANIMA_BASE_REPO, resolved)
+    try:
+        try:
+            pipe = ModularPipeline.from_pretrained(ANIMA_BASE_REPO)
+        except TypeError as e:
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Anima ModularPipeline.from_pretrained signature mismatch; "
+                    f"refusing trust_remote_code. {e}"
+                ),
+            ) from e
+        try:
+            pipe.load_components(dtype=dtype)
+        except TypeError:
+            pipe.load_components(torch_dtype=dtype)
+        if is_file:
+            try:
+                transformer = CosmosTransformer3DModel.from_single_file(
+                    resolved, torch_dtype=dtype
+                )
+                if hasattr(pipe, "update_components"):
+                    pipe.update_components(transformer=transformer)
+                else:
+                    pipe.transformer = transformer
+            except Exception as e:
+                raise HTTPException(
+                    status_code=500,
+                    detail=(
+                        "Anima transformer swap failed for the local checkpoint; "
+                        f"refusing to generate with base weights. {e}"
+                    ),
+                ) from e
+        try:
+            pipe = pipe.to(device)
+        except Exception as e:
+            LOG.warning("anima pipe.to(%s) skipped: %s", device, e)
+        pipe._freya_kind = "anima"
+        return pipe
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Anima is Cosmos+Qwen, not SDXL CLIP. Failed to load "
+                f"{ANIMA_BASE_REPO} (Qwen3 0.6B text encoder + Qwen-Image VAE). {e}"
+            ),
+        ) from e
+
+
 def _load_pipeline(model: str, base_model: str | None) -> Any:
     from diffusers import (
         StableDiffusionPipeline,
@@ -177,7 +241,19 @@ def _load_pipeline(model: str, base_model: str | None) -> Any:
     resolved = _resolve_model_path(model)
     dtype = _dtype()
     device = _device()
-    LOG.info("loading pipeline model=%s resolved=%s device=%s", model, resolved, device)
+    is_file = os.path.isfile(resolved)
+    size = Path(resolved).stat().st_size if is_file else None
+    kind = pipeline_kind(model, base_model, size)
+    LOG.info(
+        "loading pipeline model=%s kind=%s resolved=%s device=%s",
+        model,
+        kind,
+        resolved,
+        device,
+    )
+
+    if kind == "anima":
+        return _load_anima(resolved, is_file)
 
     common = {
         "torch_dtype": dtype,
@@ -185,13 +261,10 @@ def _load_pipeline(model: str, base_model: str | None) -> Any:
         "requires_safety_checker": False,
     }
 
-    is_file = os.path.isfile(resolved)
-    use_xl = _looks_xl(model, base_model) or (
-        is_file and Path(resolved).stat().st_size > 4_000_000_000
-    )
+    use_xl = kind == "xl"
 
     if is_file:
-        if use_xl and not _looks_sd15(model, base_model):
+        if use_xl:
             pipe = StableDiffusionXLPipeline.from_single_file(resolved, **common)
         else:
             pipe = StableDiffusionPipeline.from_single_file(resolved, **common)
@@ -202,6 +275,7 @@ def _load_pipeline(model: str, base_model: str | None) -> Any:
             pipe = StableDiffusionPipeline.from_pretrained(resolved, **common)
 
     pipe = pipe.to(device)
+    pipe._freya_kind = kind
     if device == "cuda":
         try:
             pipe.enable_attention_slicing()
@@ -358,6 +432,10 @@ def _resolve_sampler(name: str | None) -> tuple[str, str, str | None]:
 
 def _apply_scheduler(pipe: Any, sampler: str | None) -> tuple[str | None, str | None, str | None]:
     """Set a Diffusers scheduler. On failure, keep the pipeline default and record it."""
+    if _freya_kind(pipe) == "anima":
+        if sampler and str(sampler).strip():
+            return None, None, "anima uses FlowMatch; sampler ignored"
+        return None, None, None
     if not sampler or not str(sampler).strip():
         return None, None, None
     applied, kind, note = _resolve_sampler(sampler)
@@ -460,6 +538,8 @@ def _encode_a1111_prompts(
 def _prompt_token_diag(pipe: Any, prompt: str, negative: str | None) -> dict[str, Any]:
     """Rough token counts for SDXL dual encoders (SDXL reports the longer path)."""
     out: dict[str, Any] = {"promptChars": len(prompt), "negativeChars": len(negative or "")}
+    if _freya_kind(pipe) == "anima":
+        return out
     try:
         if _sdxl_pipeline(pipe):
             t1 = pipe.tokenizer(prompt, truncation=False, return_tensors="pt")
@@ -491,6 +571,11 @@ def _prompt_token_diag(pipe: Any, prompt: str, negative: str | None) -> dict[str
 def _generation_prompt_kwargs(
     pipe: Any, prompt: str, negative: str | None, clip_skip: int | None
 ) -> dict[str, Any]:
+    if _freya_kind(pipe) == "anima":
+        kwargs: dict[str, Any] = {"prompt": prompt}
+        if negative:
+            kwargs["negative_prompt"] = negative
+        return kwargs
     skip = int(clip_skip) if clip_skip is not None else 1
     use_compel = _sdxl_pipeline(pipe) or _needs_a1111_prompt_parse(prompt, negative) or skip > 1
     if use_compel:
@@ -510,14 +595,12 @@ def _call_pipe(pipe: Any, kwargs: dict[str, Any], clip_skip: int | None) -> tupl
         skip = int(clip_skip) if clip_skip is not None else 0
         return pipe(**kwargs), skip > 1
     skip = int(clip_skip) if clip_skip is not None else 0
-    if skip <= 1:
+    if skip <= 1 or _freya_kind(pipe) == "anima":
         return pipe(**kwargs), False
     trial = dict(kwargs)
     trial["clip_skip"] = skip
     try:
         out = pipe(**trial)
-        if _sdxl_pipeline(pipe) and skip > 1:
-            return out, True
         return out, True
     except TypeError as e:
         LOG.warning("clip_skip unsupported, stored only: %s", e)
@@ -528,6 +611,18 @@ def _call_pipe(pipe: Any, kwargs: dict[str, Any], clip_skip: int | None) -> tupl
         else:
             raise
     return pipe(**kwargs), False
+
+
+def _pipe_images(out: Any) -> list:
+    images = getattr(out, "images", None)
+    if images:
+        return list(images)
+    if isinstance(out, dict) and out.get("images"):
+        return list(out["images"])
+    raise HTTPException(
+        status_code=500,
+        detail=f"pipeline returned no images: {type(out)}",
+    )
 
 
 def _guidance(req: GenerateReq) -> float:
@@ -611,7 +706,7 @@ def generate_gif(req: GenerateReq) -> JSONResponse:
                 )
                 out, used_clip = _call_pipe(pipe, kwargs, clip_skip)
                 clip_applied = clip_applied or used_clip
-                images.append(out.images[0])
+                images.append(_pipe_images(out)[0])
             buf = io.BytesIO()
             images[0].save(
                 buf,
@@ -717,7 +812,7 @@ def generate(req: GenerateReq) -> JSONResponse:
                 )
                 out, used_clip = _call_pipe(pipe, kwargs, clip_skip)
                 clip_applied = clip_applied or used_clip
-                image = out.images[0]
+                image = _pipe_images(out)[0]
                 buf = io.BytesIO()
                 image.save(buf, format="PNG")
                 b64 = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -746,7 +841,11 @@ def generate(req: GenerateReq) -> JSONResponse:
                     "quantity": quantity,
                     "negative_prompt": req.negative_prompt,
                     "workerPrompt": prompt if prompt != req.prompt.strip() else None,
-                    "promptEncoding": "compel-sdxl" if _sdxl_pipeline(pipe) else "compel-sd15",
+                    "promptEncoding": (
+                        "anima"
+                        if _freya_kind(pipe) == "anima"
+                        else ("compel-sdxl" if _sdxl_pipeline(pipe) else "compel-sd15")
+                    ),
                     **prompt_diag,
                 }
             )

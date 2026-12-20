@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from arch import ANIMA_BASE_REPO, anima_modular_base, pipeline_kind
 
@@ -55,6 +56,15 @@ class PipelineKindTests(unittest.TestCase):
             anima_modular_base("example-org/anima-local", is_file=False, is_dir=False),
             "example-org/anima-local",
         )
+
+    def test_safetensors_pin_meets_diffusers_040(self) -> None:
+        pin = None
+        for line in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+            if line.startswith("safetensors=="):
+                pin = line.split("==", 1)[1].strip()
+        self.assertIsNotNone(pin)
+        parts = tuple(int(p) for p in pin.split("."))
+        self.assertGreaterEqual(parts[:2], (0, 8), pin)
 
 
 if __name__ == "__main__":

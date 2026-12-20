@@ -82,7 +82,7 @@ Published image name: **`library/freya-diffusion-worker`** (Harbor). Operator / 
 
 GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster workers roll via the operator. **External** workers (`placement: external`) keep the Docker container on the GPU host — Studio cannot restart that URL.
 
-`setup-local-worker.sh` installs that systemd unit by default (`--no-watch` to skip). Studio `curl | bash` fetches the companion scripts from `/scripts/` on the UI origin into `~/.config/freya/scripts`.
+`setup-local-worker.sh` installs that systemd unit by default (`--no-watch` to skip). Studio `curl | bash` fetches companion scripts only over **https** `--api-url` (the UI origin) into `~/.config/freya/scripts`.
 
 One-shot:
 

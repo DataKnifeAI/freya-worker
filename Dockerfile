@@ -49,6 +49,7 @@ COPY deploy/worker/engine/requirements.txt /opt/freya/engine/requirements.txt
 RUN pip install --no-cache-dir -r /opt/freya/engine/requirements.txt
 
 COPY deploy/worker/engine/server.py /opt/freya/engine/server.py
+COPY deploy/worker/engine/arch.py /opt/freya/engine/arch.py
 COPY deploy/worker/entrypoint.sh /opt/freya/entrypoint.sh
 RUN chmod +x /opt/freya/entrypoint.sh
 

@@ -74,9 +74,11 @@ ARGS=(
   -e FREYA_CR_NAMESPACE="$CR_NS"
   -e FREYA_WORKER_WATCH_INTERVAL="$INTERVAL"
 )
-if [[ -d "$CONFIG_DIR" ]]; then
-  ARGS+=(-v "$CONFIG_DIR:/root/.config/freya:ro")
+if [[ ! -d "$CONFIG_DIR" ]]; then
+  echo "error: $CONFIG_DIR missing (run setup-local-worker.sh first)" >&2
+  exit 1
 fi
+ARGS+=(-v "$CONFIG_DIR:/root/.config/freya:ro")
 
 WATCH_CMD=(/src/scripts/watch-local-worker.sh --from-cr "$FROM_CR" --namespace "$CR_NS" --name "$WORKER" --interval "$INTERVAL")
 if [[ ${#NO_GPU[@]} -gt 0 ]]; then
@@ -85,7 +87,11 @@ fi
 
 echo "Starting $NAME (image=$IMAGE) watching $FROM_CR…"
 docker "${ARGS[@]}" "$IMAGE" sh -c \
-  'command -v docker >/dev/null || apk add --no-cache docker-cli python3 bash >/dev/null
+  'need=0
+   command -v docker >/dev/null || need=1
+   command -v python3 >/dev/null || need=1
+   command -v bash >/dev/null || need=1
+   [ "$need" -eq 0 ] || apk add --no-cache docker-cli python3 bash >/dev/null
    exec "$@"' \
   watch-local-worker "${WATCH_CMD[@]}"
 echo "Logs: docker logs -f $NAME"

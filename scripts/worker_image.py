@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-DEFAULT_REPO = "harbor.dataknife.net/library/freya-diffusion-worker"
-DEFAULT_TAG = "0.1.0"
-
-
-def desired_from_cr(obj: dict[str, Any] | None, *, default_repo: str = DEFAULT_REPO, default_tag: str = DEFAULT_TAG) -> str:
+def desired_from_cr(obj: dict[str, Any] | None) -> str | None:
     spec = (obj or {}).get("spec") or {}
     img = spec.get("image") or {}
-    repo = (img.get("repository") or default_repo).strip()
-    tag = (img.get("tag") or default_tag).strip()
+    repo = str(img.get("repository") or "").strip()
+    tag = str(img.get("tag") or "").strip()
+    if not repo or not tag:
+        return None
     return f"{repo}:{tag}"
 
 
@@ -51,7 +49,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     cmd = args[0]
     if cmd == "desired-from-cr":
-        print(desired_from_cr(json.load(sys.stdin)))
+        desired = desired_from_cr(json.load(sys.stdin))
+        if not desired:
+            print("error: FreyaDiffusionWorker.spec.image.repository and tag are required", file=sys.stderr)
+            return 1
+        print(desired)
         return 0
     if cmd == "should-roll":
         desired = args[1] if len(args) > 1 else ""

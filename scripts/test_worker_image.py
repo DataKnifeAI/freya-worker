@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from worker_image import DEFAULT_REPO, desired_from_cr, running_image, should_roll
+from worker_image import desired_from_cr, running_image, should_roll
 
 
 class DesiredFromCrTests(unittest.TestCase):
@@ -24,11 +24,13 @@ class DesiredFromCrTests(unittest.TestCase):
             "harbor.example.test/library/freya-diffusion-worker:v0.1.20",
         )
 
-    def test_missing_image_uses_default_repo_and_tag(self) -> None:
-        self.assertEqual(desired_from_cr({"spec": {}}), f"{DEFAULT_REPO}:0.1.0")
-
-    def test_empty_object_uses_defaults(self) -> None:
-        self.assertEqual(desired_from_cr({}), f"{DEFAULT_REPO}:0.1.0")
+    def test_missing_or_partial_image_does_not_invent_a_tag(self) -> None:
+        self.assertIsNone(desired_from_cr({"spec": {}}))
+        self.assertIsNone(desired_from_cr({}))
+        self.assertIsNone(
+            desired_from_cr({"spec": {"image": {"repository": "harbor.example.test/library/example"}}})
+        )
+        self.assertIsNone(desired_from_cr({"spec": {"image": {"tag": "v0.1.20"}}}))
 
 
 class RunningImageTests(unittest.TestCase):

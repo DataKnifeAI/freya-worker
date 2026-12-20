@@ -73,7 +73,7 @@ while true; do
     continue
   }
   desired="$(printf '%s' "$json" | python3 "$HELPER" desired-from-cr)" || {
-    echo "warn: could not parse desired image; retry in ${INTERVAL}s" >&2
+    echo "warn: spec.image incomplete or unreadable; retry in ${INTERVAL}s" >&2
     sleep "$INTERVAL"
     continue
   }
@@ -83,7 +83,11 @@ while true; do
   fi
   if python3 "$HELPER" should-roll "$desired" "$running"; then
     echo "roll: running=${running:-<none>} desired=$desired"
-    "$UPDATE" --from-cr "$FROM_CR" --namespace "$CR_NS" --name "$NAME" "${UPDATE_ARGS[@]}" || {
+    cmd=("$UPDATE" --from-cr "$FROM_CR" --namespace "$CR_NS" --name "$NAME")
+    if [[ ${#UPDATE_ARGS[@]} -gt 0 ]]; then
+      cmd+=("${UPDATE_ARGS[@]}")
+    fi
+    "${cmd[@]}" || {
       echo "warn: update-local-worker failed; retry in ${INTERVAL}s" >&2
     }
   fi

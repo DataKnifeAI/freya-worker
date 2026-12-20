@@ -55,15 +55,16 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
 fi
 
 mkdir -p "$UNIT_DIR"
+WATCH="$ROOT/scripts/watch-local-worker.sh"
+EXEC_START="$(printf '"%s" --from-cr "%s" --namespace "%s" --interval "%s"' \
+  "$WATCH" "$FROM_CR" "$CR_NS" "$INTERVAL")"
 cat >"$UNIT" <<EOF
 [Unit]
 Description=Freya GPU worker image watcher
-After=docker.service
-Wants=docker.service
 
 [Service]
 Type=simple
-ExecStart=$ROOT/scripts/watch-local-worker.sh --from-cr $FROM_CR --namespace $CR_NS --interval $INTERVAL
+ExecStart=$EXEC_START
 Restart=always
 RestartSec=15
 
@@ -72,6 +73,11 @@ WantedBy=default.target
 EOF
 
 chmod 644 "$UNIT"
+if command -v loginctl >/dev/null 2>&1; then
+  loginctl enable-linger "$(id -un)" || {
+    echo "warn: loginctl enable-linger failed; user unit may stop at logout" >&2
+  }
+fi
 systemctl --user daemon-reload
 systemctl --user enable --now freya-worker-updater.service
 echo "installed $UNIT (watching $FROM_CR in $CR_NS every ${INTERVAL}s)"

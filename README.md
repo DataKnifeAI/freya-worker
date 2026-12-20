@@ -76,7 +76,27 @@ Published image name: **`library/freya-diffusion-worker`** (Harbor). Operator / 
 | `deploy/worker/entrypoint.sh` | Starts engine then worker |
 | `Dockerfile` | GPU Harbor image |
 | `Dockerfile.stub` | Distroless stub binary only |
-| `scripts/` | Local GPU host setup / update helpers |
+| `scripts/` | Local GPU host setup / update / image-watch helpers |
+
+## External GPU host image rolls
+
+GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster workers roll via the operator. **External** workers (`placement: external`) keep the Docker container on the GPU host — Studio cannot restart that URL.
+
+One-shot:
+
+```bash
+./scripts/update-local-worker.sh --from-cr freya-gpu --namespace freya
+```
+
+Companion (polls the CR, recreates only when `repository:tag` differs):
+
+```bash
+./scripts/install-worker-updater.sh --from-cr freya-gpu   # systemd --user
+# or:
+./scripts/run-worker-updater.sh --from-cr freya-gpu       # docker.sock sidecar
+```
+
+Kubeconfig on the GPU host needs **get** on `FreyaDiffusionWorker` only. Token still comes from `~/.config/freya/local-worker.env`.
 
 ## Guidelines
 

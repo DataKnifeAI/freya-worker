@@ -42,6 +42,14 @@ jobs:
       - name: python unittest
         run: python3 -m unittest discover -s deploy/worker/engine -p 'test_*.py' -v
 
+  host-scripts:
+    name: host worker image helper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: python unittest
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
   docker-stub:
     name: Docker stub build
     runs-on: ubuntu-latest
@@ -54,12 +62,13 @@ jobs:
   push-to-gitlab:
     name: Push to GitLab
     uses: DataKnifeAI/sunobe/.github/workflows/mirror.yml@main
-    needs: [cargo, docker-stub, engine-arch]
+    needs: [cargo, docker-stub, engine-arch, host-scripts]
     if: >-
       always() &&
       needs.cargo.result == 'success' &&
       needs.docker-stub.result == 'success' &&
       needs.engine-arch.result == 'success' &&
+      needs.host-scripts.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
     secrets:
       GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}

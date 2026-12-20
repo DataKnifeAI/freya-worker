@@ -4,7 +4,7 @@ uvicorn[standard]==0.34.2
 diffusers==0.40.0
 transformers==5.1.0
 accelerate==1.5.2
-safetensors==0.5.3
+safetensors==0.8.0
 Pillow==11.1.0
 sentencepiece==0.2.0
 protobuf==5.29.4

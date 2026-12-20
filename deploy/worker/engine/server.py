@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
-from arch import ANIMA_BASE_REPO, pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, pipeline_kind
 
 LOG = logging.getLogger("freya-engine")
 
@@ -123,7 +123,7 @@ def _resolve_model_path(model: str) -> str:
         p = p.resolve()
         if not str(p).startswith(str(MODELS_DIR)):
             raise HTTPException(status_code=400, detail="model path escapes models dir")
-        if not p.is_file():
+        if not p.is_file() and not p.is_dir():
             raise HTTPException(status_code=404, detail=f"checkpoint not found: {m}")
         return str(p)
     # Hugging Face repo id (org/name)
@@ -181,10 +181,12 @@ def _load_anima(resolved: str, is_file: bool) -> Any:
                 f"encoder + Qwen-Image VAE from {ANIMA_BASE_REPO}. {e}"
             ),
         ) from e
-    LOG.info("loading anima modular pipeline base=%s file=%s", ANIMA_BASE_REPO, resolved)
+    is_dir = os.path.isdir(resolved)
+    base = anima_modular_base(resolved, is_file=is_file, is_dir=is_dir)
+    LOG.info("loading anima modular pipeline base=%s resolved=%s", base, resolved)
     try:
         try:
-            pipe = ModularPipeline.from_pretrained(ANIMA_BASE_REPO)
+            pipe = ModularPipeline.from_pretrained(base)
         except TypeError as e:
             raise HTTPException(
                 status_code=500,
@@ -217,7 +219,10 @@ def _load_anima(resolved: str, is_file: bool) -> Any:
         try:
             pipe = pipe.to(device)
         except Exception as e:
-            LOG.warning("anima pipe.to(%s) skipped: %s", device, e)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Anima pipeline failed to move to {device}. {e}",
+            ) from e
         pipe._freya_kind = "anima"
         return pipe
     except HTTPException:
@@ -227,7 +232,7 @@ def _load_anima(resolved: str, is_file: bool) -> Any:
             status_code=500,
             detail=(
                 "Anima is Cosmos+Qwen, not SDXL CLIP. Failed to load "
-                f"{ANIMA_BASE_REPO} (Qwen3 0.6B text encoder + Qwen-Image VAE). {e}"
+                f"{base} (Qwen3 0.6B text encoder + Qwen-Image VAE). {e}"
             ),
         ) from e
 

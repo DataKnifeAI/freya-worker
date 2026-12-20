@@ -26,6 +26,15 @@ _ANIMA_RE = re.compile(r"(?<![a-z0-9])anima(?![a-z0-9])")
 ANIMA_BASE_REPO = "circlestone-labs/Anima-Base-v1.0-Diffusers"
 
 
+def anima_modular_base(resolved: str, is_file: bool, is_dir: bool = False) -> str:
+    """HF TE/VAE companions for a transformer-only file; honor a local dir or repo id."""
+    if is_file:
+        return ANIMA_BASE_REPO
+    if is_dir:
+        return resolved
+    return resolved or ANIMA_BASE_REPO
+
+
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:
     blob = f"{model} {base_model or ''}".lower()
     if _ANIMA_RE.search(blob):

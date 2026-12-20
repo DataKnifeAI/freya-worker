@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from arch import pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, pipeline_kind
 
 
 class PipelineKindTests(unittest.TestCase):
@@ -36,6 +36,24 @@ class PipelineKindTests(unittest.TestCase):
         self.assertEqual(
             pipeline_kind("version_3499121.safetensors", "Anima", size=4_182_230_656),
             "anima",
+        )
+
+    def test_anima_file_uses_hf_base_for_te_vae(self) -> None:
+        self.assertEqual(
+            anima_modular_base("/models/checkpoints/Anima.safetensors", is_file=True, is_dir=False),
+            ANIMA_BASE_REPO,
+        )
+
+    def test_anima_directory_uses_requested_path(self) -> None:
+        self.assertEqual(
+            anima_modular_base("/models/checkpoints/anima-diffusers", is_file=False, is_dir=True),
+            "/models/checkpoints/anima-diffusers",
+        )
+
+    def test_anima_repo_id_uses_requested_id(self) -> None:
+        self.assertEqual(
+            anima_modular_base("example-org/anima-local", is_file=False, is_dir=False),
+            "example-org/anima-local",
         )
 
 

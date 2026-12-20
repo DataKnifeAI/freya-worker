@@ -43,6 +43,26 @@ class RunningImageTests(unittest.TestCase):
         self.assertIsNone(running_image(None))
 
 
+class SetupLocalWorkerTests(unittest.TestCase):
+    def script(self) -> str:
+        return Path(__file__).with_name("setup-local-worker.sh").read_text(encoding="utf-8")
+
+    def test_runs_install_worker_updater_not_only_echo(self) -> None:
+        executable = [
+            line
+            for line in self.script().splitlines()
+            if "install-worker-updater.sh" in line and not line.lstrip().startswith("echo")
+        ]
+        self.assertTrue(
+            executable,
+            "setup-local-worker.sh should run install-worker-updater.sh (systemd route)",
+        )
+        self.assertTrue(any("--from-cr" in line for line in executable))
+
+    def test_offers_no_watch_to_skip_systemd_unit(self) -> None:
+        self.assertIn("--no-watch", self.script())
+
+
 class ShouldRollTests(unittest.TestCase):
     def test_rolls_when_tags_differ(self) -> None:
         self.assertTrue(

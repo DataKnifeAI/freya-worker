@@ -82,18 +82,18 @@ Published image name: **`library/freya-diffusion-worker`** (Harbor). Operator / 
 
 GitLab `deploy` patches `FreyaDiffusionWorker.spec.image`. In-cluster workers roll via the operator. **External** workers (`placement: external`) keep the Docker container on the GPU host — Studio cannot restart that URL.
 
+`setup-local-worker.sh` installs that systemd unit by default (`--no-watch` to skip). Studio `curl | bash` fetches companion scripts only over **https** `--api-url` (the UI origin) into `~/.config/freya/scripts`.
+
 One-shot:
 
 ```bash
 ./scripts/update-local-worker.sh --from-cr freya-gpu --namespace freya
 ```
 
-Companion (polls the CR, recreates only when `repository:tag` differs):
+Standalone reinstall:
 
 ```bash
 ./scripts/install-worker-updater.sh --from-cr freya-gpu   # systemd --user
-# or:
-./scripts/run-worker-updater.sh --from-cr freya-gpu       # docker.sock sidecar
 ```
 
 Kubeconfig on the GPU host needs **get** on `FreyaDiffusionWorker` only. Token still comes from `~/.config/freya/local-worker.env`.

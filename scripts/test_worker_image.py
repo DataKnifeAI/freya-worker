@@ -58,9 +58,16 @@ class SetupLocalWorkerTests(unittest.TestCase):
             "setup-local-worker.sh should run install-worker-updater.sh (systemd route)",
         )
         self.assertTrue(any("--from-cr" in line for line in executable))
+        self.assertTrue(any("--name" in line for line in executable))
 
     def test_offers_no_watch_to_skip_systemd_unit(self) -> None:
         self.assertIn("--no-watch", self.script())
+
+    def test_gpu_retry_reuses_start_worker_and_removes_container(self) -> None:
+        text = self.script()
+        self.assertIn("start_worker()", text)
+        self.assertGreaterEqual(text.count("start_worker"), 3)
+        self.assertIn('docker rm -f "$NAME"', text)
 
 
 class ShouldRollTests(unittest.TestCase):

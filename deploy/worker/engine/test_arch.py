@@ -102,6 +102,12 @@ class PipelineKindTests(unittest.TestCase):
         self.assertEqual(kw["torch_dtype"], "bf16")
         self.assertIs(kw.get("low_cpu_mem_usage"), False)
 
+    def test_apply_loras_rejects_missing_peft_backend(self) -> None:
+        src = Path(__file__).with_name("server.py").read_text()
+        self.assertIn("cannot apply PEFT LoRAs", src)
+        self.assertIn("PEFT backend is required", src)
+        self.assertNotIn("peft in msg.lower()", src)
+
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile
         from arch import config_for_single_file

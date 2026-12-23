@@ -353,7 +353,20 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
         )
         adapter = f"lora_{i}"
         LOG.info("load_lora %s -> %s scale=%s", name, path, scale)
-        pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+        try:
+            pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+        except Exception as e:
+            msg = str(e)
+            if "PEFT backend is required" in msg:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "This checkpoint pipeline cannot apply PEFT LoRAs. "
+                        "Generate without a LoRA, or switch to an SDXL base. "
+                        f"{e}"
+                    ),
+                ) from e
+            raise
         adapters.append(adapter)
         weights.append(scale)
         names.append(path.stem)

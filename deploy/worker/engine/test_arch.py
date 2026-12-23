@@ -66,6 +66,15 @@ class PipelineKindTests(unittest.TestCase):
         parts = tuple(int(p) for p in pin.split("."))
         self.assertGreaterEqual(parts[:2], (0, 8), pin)
 
+    def test_compel_pin_allows_transformers_5(self) -> None:
+        pin = None
+        for line in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+            if line.startswith("compel=="):
+                pin = line.split("==", 1)[1].strip()
+        self.assertIsNotNone(pin)
+        parts = tuple(int(p) for p in pin.split("."))
+        self.assertGreaterEqual(parts[:2], (2, 6), pin)
+
 
 if __name__ == "__main__":
     unittest.main()

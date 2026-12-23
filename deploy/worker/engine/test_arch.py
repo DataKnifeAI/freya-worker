@@ -83,6 +83,8 @@ class PipelineKindTests(unittest.TestCase):
         self.assertIsNotNone(pin)
         parts = tuple(int(p) for p in pin.split("."))
         self.assertGreaterEqual(parts[:2], (0, 15), pin)
+        # 0.16+ imports HybridCache from transformers; 5.1.0 does not export it.
+        self.assertLess(parts[:2], (0, 16), pin)
 
 
 if __name__ == "__main__":

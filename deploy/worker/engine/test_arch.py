@@ -105,7 +105,8 @@ class PipelineKindTests(unittest.TestCase):
     def test_apply_loras_rejects_missing_peft_backend(self) -> None:
         src = Path(__file__).with_name("server.py").read_text()
         self.assertIn("cannot apply PEFT LoRAs", src)
-        self.assertIn("load_lora_weights", src)
+        self.assertIn("PEFT backend is required", src)
+        self.assertNotIn("peft in msg.lower()", src)
 
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile

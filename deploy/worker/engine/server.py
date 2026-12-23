@@ -357,7 +357,7 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
             pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
         except Exception as e:
             msg = str(e)
-            if "PEFT backend" in msg or "peft" in msg.lower():
+            if "PEFT backend is required" in msg:
                 raise HTTPException(
                     status_code=400,
                     detail=(

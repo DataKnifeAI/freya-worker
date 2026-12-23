@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, companion_or_raise, pipeline_kind
 
 
 class PipelineKindTests(unittest.TestCase):
@@ -94,16 +94,63 @@ class PipelineKindTests(unittest.TestCase):
             r"from_single_file\(\s*resolved,\s*torch_dtype=dtype\s*\)",
         )
 
-    def test_anima_single_file_kwargs_include_transformer_config(self) -> None:
-        cfg = {"_class_name": "CosmosTransformer3DModel"}
-        kw = anima_single_file_kwargs(config=cfg, dtype="bf16")
-        self.assertEqual(kw["config"], cfg)
+    def test_anima_single_file_kwargs_use_hf_repo_id_string(self) -> None:
+        kw = anima_single_file_kwargs(dtype="bf16", config=ANIMA_BASE_REPO)
+        self.assertEqual(kw["config"], ANIMA_BASE_REPO)
+        self.assertIsInstance(kw["config"], str)
         self.assertEqual(kw["torch_dtype"], "bf16")
 
-    def test_anima_single_file_kwargs_refuse_missing_config(self) -> None:
+    def test_companion_sidecar_beats_family(self) -> None:
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ckpt = Path(d) / "example-ckpt.safetensors"
+            ckpt.write_bytes(b"x")
+            Path(str(ckpt) + ".meta.json").write_text(
+                json.dumps({"diffusersRepo": "example-org/example-diffusers"})
+            )
+            self.assertEqual(
+                companion_or_raise(str(ckpt), is_file=True, is_dir=False, family="anima"),
+                "example-org/example-diffusers",
+            )
+
+    def test_companion_sibling_dir(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ckpt = Path(d) / "example-ckpt.safetensors"
+            ckpt.write_bytes(b"x")
+            sib = Path(d) / "example-ckpt"
+            sib.mkdir()
+            (sib / "model_index.json").write_text("{}")
+            self.assertEqual(
+                companion_or_raise(str(ckpt), is_file=True, is_dir=False, family=None),
+                str(sib),
+            )
+
+    def test_companion_unknown_family_suggests_sidecar(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ckpt = Path(d) / "example-ckpt.safetensors"
+            ckpt.write_bytes(b"x")
+            with self.assertRaises(ValueError) as ctx:
+                companion_or_raise(str(ckpt), is_file=True, is_dir=False, family=None)
+            msg = str(ctx.exception).lower()
+            self.assertIn("diffusersrepo", msg)
+            self.assertIn("meta.json", msg)
+
+    def test_companion_anima_family_fallback(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ckpt = Path(d) / "example-ckpt.safetensors"
+            ckpt.write_bytes(b"x")
+            self.assertEqual(
+                companion_or_raise(str(ckpt), is_file=True, is_dir=False, family="anima"),
+                ANIMA_BASE_REPO,
+            )
+
+    def test_anima_single_file_kwargs_refuse_object_config(self) -> None:
         with self.assertRaises(ValueError) as ctx:
-            anima_single_file_kwargs(config=None, dtype="bf16")
-        self.assertIn("config", str(ctx.exception).lower())
+            anima_single_file_kwargs(config={"_class_name": "CosmosTransformer3DModel"}, dtype="bf16")
+        self.assertIn("repo", str(ctx.exception).lower())
 
 
 if __name__ == "__main__":

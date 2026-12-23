@@ -100,6 +100,7 @@ class PipelineKindTests(unittest.TestCase):
         self.assertEqual(kw.get("subfolder"), "transformer")
         self.assertIsInstance(kw["config"], str)
         self.assertEqual(kw["torch_dtype"], "bf16")
+        self.assertIs(kw.get("low_cpu_mem_usage"), False)
 
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile

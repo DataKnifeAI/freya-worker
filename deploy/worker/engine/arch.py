@@ -101,7 +101,7 @@ def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> 
             "Transformer swap needs a Diffusers repo id or local path for config; "
             "refusing object configs that infer SD1.5"
         )
-    kw = {"torch_dtype": dtype}
+    kw = {"torch_dtype": dtype, "low_cpu_mem_usage": False}
     kw.update(config_for_single_file(config))
     return kw
 

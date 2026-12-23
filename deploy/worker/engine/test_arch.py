@@ -97,8 +97,31 @@ class PipelineKindTests(unittest.TestCase):
     def test_anima_single_file_kwargs_use_hf_repo_id_string(self) -> None:
         kw = anima_single_file_kwargs(dtype="bf16", config=ANIMA_BASE_REPO)
         self.assertEqual(kw["config"], ANIMA_BASE_REPO)
+        self.assertEqual(kw.get("subfolder"), "transformer")
         self.assertIsInstance(kw["config"], str)
         self.assertEqual(kw["torch_dtype"], "bf16")
+
+    def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
+        import tempfile
+        from arch import config_for_single_file
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "example-diffusers"
+            tx = root / "transformer"
+            tx.mkdir(parents=True)
+            (tx / "config.json").write_text("{}")
+            self.assertEqual(
+                config_for_single_file(str(root)),
+                {"config": str(root), "subfolder": "transformer"},
+            )
+
+    def test_config_for_single_file_uses_root_when_no_subdir(self) -> None:
+        import tempfile
+        from arch import config_for_single_file
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "example-diffusers"
+            root.mkdir()
+            (root / "config.json").write_text("{}")
+            self.assertEqual(config_for_single_file(str(root)), {"config": str(root)})
 
     def test_companion_sidecar_beats_family(self) -> None:
         import json, tempfile

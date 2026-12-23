@@ -9,7 +9,7 @@ Pillow==11.1.0
 sentencepiece==0.2.0
 protobuf==5.29.4
 huggingface-hub==1.33.0
-peft==0.17.1
+peft==0.15.2
 compel==2.6.0
 # Optional: quieter single-file SDXL loads
 omegaconf==2.3.0

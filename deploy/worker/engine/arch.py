@@ -83,6 +83,20 @@ def anima_modular_base(resolved: str, is_file: bool, is_dir: bool = False) -> st
     return companion_or_raise(resolved, is_file=is_file, is_dir=is_dir, family="anima")
 
 
+def config_for_single_file(companion: str) -> str:
+    """Diffusers transformer config.json lives in transformer/, not always repo root."""
+    raw = companion.strip()
+    p = Path(raw)
+    if p.is_dir():
+        for sub in (p / "transformer", p):
+            if (sub / "config.json").is_file():
+                return str(sub)
+        return raw
+    if raw.endswith("/transformer"):
+        return raw
+    return raw.rstrip("/") + "/transformer"
+
+
 def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> dict:
     """from_single_file needs a repo id/path string, not a config object."""
     if not isinstance(config, str) or not config.strip():
@@ -90,7 +104,7 @@ def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> 
             "Transformer swap needs a Diffusers repo id or local path for config; "
             "refusing object configs that infer SD1.5"
         )
-    return {"torch_dtype": dtype, "config": config.strip()}
+    return {"torch_dtype": dtype, "config": config_for_single_file(config)}
 
 
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:

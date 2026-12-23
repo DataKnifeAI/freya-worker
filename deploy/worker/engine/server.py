@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
-from arch import ANIMA_BASE_REPO, anima_modular_base, pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, pipeline_kind
 
 LOG = logging.getLogger("freya-engine")
 
@@ -201,8 +201,9 @@ def _load_anima(resolved: str, is_file: bool) -> Any:
             pipe.load_components(torch_dtype=dtype)
         if is_file:
             try:
+                cfg = getattr(getattr(pipe, "transformer", None), "config", None)
                 transformer = CosmosTransformer3DModel.from_single_file(
-                    resolved, torch_dtype=dtype
+                    resolved, **anima_single_file_kwargs(config=cfg, dtype=dtype)
                 )
                 if hasattr(pipe, "update_components"):
                     pipe.update_components(transformer=transformer)

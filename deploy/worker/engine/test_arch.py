@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from arch import ANIMA_BASE_REPO, anima_modular_base, pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, pipeline_kind
 
 
 class PipelineKindTests(unittest.TestCase):
@@ -85,6 +85,25 @@ class PipelineKindTests(unittest.TestCase):
         self.assertGreaterEqual(parts[:2], (0, 15), pin)
         # 0.16+ imports HybridCache from transformers; 5.1.0 does not export it.
         self.assertLess(parts[:2], (0, 16), pin)
+
+    def test_anima_swap_does_not_call_from_single_file_without_config(self) -> None:
+        src = Path(__file__).with_name("server.py").read_text()
+        self.assertIn("anima_single_file_kwargs", src)
+        self.assertNotRegex(
+            src,
+            r"from_single_file\(\s*resolved,\s*torch_dtype=dtype\s*\)",
+        )
+
+    def test_anima_single_file_kwargs_include_transformer_config(self) -> None:
+        cfg = {"_class_name": "CosmosTransformer3DModel"}
+        kw = anima_single_file_kwargs(config=cfg, dtype="bf16")
+        self.assertEqual(kw["config"], cfg)
+        self.assertEqual(kw["torch_dtype"], "bf16")
+
+    def test_anima_single_file_kwargs_refuse_missing_config(self) -> None:
+        with self.assertRaises(ValueError) as ctx:
+            anima_single_file_kwargs(config=None, dtype="bf16")
+        self.assertIn("config", str(ctx.exception).lower())
 
 
 if __name__ == "__main__":

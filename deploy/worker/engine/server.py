@@ -201,9 +201,8 @@ def _load_anima(resolved: str, is_file: bool) -> Any:
             pipe.load_components(torch_dtype=dtype)
         if is_file:
             try:
-                cfg = getattr(getattr(pipe, "transformer", None), "config", None)
                 transformer = CosmosTransformer3DModel.from_single_file(
-                    resolved, **anima_single_file_kwargs(config=cfg, dtype=dtype)
+                    resolved, **anima_single_file_kwargs(dtype=dtype)
                 )
                 if hasattr(pipe, "update_components"):
                     pipe.update_components(transformer=transformer)

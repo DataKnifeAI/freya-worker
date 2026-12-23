@@ -35,14 +35,15 @@ def anima_modular_base(resolved: str, is_file: bool, is_dir: bool = False) -> st
     return resolved or ANIMA_BASE_REPO
 
 
-def anima_single_file_kwargs(*, config: object | None, dtype: object) -> dict:
-    """Cosmos from_single_file without config infers SD1.5 and 500s missing config.json."""
-    if config is None:
+def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> dict:
+    """Cosmos from_single_file needs a repo id/path string, not a config object."""
+    cfg = ANIMA_BASE_REPO if config is None else config
+    if not isinstance(cfg, str) or not cfg.strip():
         raise ValueError(
-            "Anima transformer swap needs the ModularPipeline transformer config; "
-            "refusing SD1.5 inference"
+            "Anima transformer swap needs a Diffusers repo id or local path for config; "
+            "refusing object configs that infer SD1.5"
         )
-    return {"torch_dtype": dtype, "config": config}
+    return {"torch_dtype": dtype, "config": cfg}
 
 
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:

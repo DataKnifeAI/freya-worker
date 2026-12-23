@@ -94,16 +94,16 @@ class PipelineKindTests(unittest.TestCase):
             r"from_single_file\(\s*resolved,\s*torch_dtype=dtype\s*\)",
         )
 
-    def test_anima_single_file_kwargs_include_transformer_config(self) -> None:
-        cfg = {"_class_name": "CosmosTransformer3DModel"}
-        kw = anima_single_file_kwargs(config=cfg, dtype="bf16")
-        self.assertEqual(kw["config"], cfg)
+    def test_anima_single_file_kwargs_use_hf_repo_id_string(self) -> None:
+        kw = anima_single_file_kwargs(dtype="bf16")
+        self.assertEqual(kw["config"], ANIMA_BASE_REPO)
+        self.assertIsInstance(kw["config"], str)
         self.assertEqual(kw["torch_dtype"], "bf16")
 
-    def test_anima_single_file_kwargs_refuse_missing_config(self) -> None:
+    def test_anima_single_file_kwargs_refuse_object_config(self) -> None:
         with self.assertRaises(ValueError) as ctx:
-            anima_single_file_kwargs(config=None, dtype="bf16")
-        self.assertIn("config", str(ctx.exception).lower())
+            anima_single_file_kwargs(config={"_class_name": "CosmosTransformer3DModel"}, dtype="bf16")
+        self.assertIn("repo", str(ctx.exception).lower())
 
 
 if __name__ == "__main__":

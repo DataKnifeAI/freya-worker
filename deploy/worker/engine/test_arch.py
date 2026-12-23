@@ -75,6 +75,15 @@ class PipelineKindTests(unittest.TestCase):
         parts = tuple(int(p) for p in pin.split("."))
         self.assertGreaterEqual(parts[:2], (2, 6), pin)
 
+    def test_peft_pin_exports_disable_input_dtype_casting(self) -> None:
+        pin = None
+        for line in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+            if line.startswith("peft=="):
+                pin = line.split("==", 1)[1].strip()
+        self.assertIsNotNone(pin)
+        parts = tuple(int(p) for p in pin.split("."))
+        self.assertGreaterEqual(parts[:2], (0, 15), pin)
+
 
 if __name__ == "__main__":
     unittest.main()

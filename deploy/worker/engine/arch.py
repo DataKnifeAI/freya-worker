@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 _XL_KEYS = (
     "xl",
@@ -26,24 +28,69 @@ _ANIMA_RE = re.compile(r"(?<![a-z0-9])anima(?![a-z0-9])")
 ANIMA_BASE_REPO = "circlestone-labs/Anima-Base-v1.0-Diffusers"
 
 
-def anima_modular_base(resolved: str, is_file: bool, is_dir: bool = False) -> str:
-    """HF TE/VAE companions for a transformer-only file; honor a local dir or repo id."""
-    if is_file:
-        return ANIMA_BASE_REPO
+# Last-resort family → Diffusers companion. Prefer sidecar/local dir so new
+# transformer-only checkpoints do not need a code change.
+_FAMILY_COMPANIONS = {
+    "anima": ANIMA_BASE_REPO,
+}
+
+
+def companion_or_raise(
+    resolved: str,
+    *,
+    is_file: bool,
+    is_dir: bool = False,
+    family: str | None = None,
+) -> str:
+    """Diffusers companion for a transformer-only file: sidecar, sibling dir, family, else reject."""
     if is_dir:
         return resolved
-    return resolved or ANIMA_BASE_REPO
+    if not is_file:
+        if resolved:
+            return resolved
+        if family and family in _FAMILY_COMPANIONS:
+            return _FAMILY_COMPANIONS[family]
+        raise ValueError(
+            "Transformer-only checkpoint needs a Diffusers companion: a local dir with "
+            'config.json/model_index.json, or {file}.meta.json with {"diffusersRepo": "org/model"}. '
+            "Refusing SD1.5 inference."
+        )
+    p = Path(resolved)
+    for cand in (Path(str(resolved) + ".meta.json"), p.with_suffix(".meta.json")):
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text())
+            except json.JSONDecodeError:
+                data = {}
+            if isinstance(data, dict):
+                repo = data.get("diffusersRepo") or data.get("companionRepo")
+                if isinstance(repo, str) and repo.strip():
+                    return repo.strip()
+    for sib in (p.parent / p.stem, p.parent / f"{p.stem}.diffusers"):
+        if (sib / "model_index.json").is_file() or (sib / "config.json").is_file():
+            return str(sib)
+    if family and family in _FAMILY_COMPANIONS:
+        return _FAMILY_COMPANIONS[family]
+    raise ValueError(
+        "Transformer-only checkpoint needs a Diffusers companion: a local dir with "
+        'config.json/model_index.json, or {file}.meta.json with {"diffusersRepo": "org/model"}. '
+        "Refusing SD1.5 inference."
+    )
+
+
+def anima_modular_base(resolved: str, is_file: bool, is_dir: bool = False) -> str:
+    """HF TE/VAE companions for a transformer-only file; honor a local dir or repo id."""
+    return companion_or_raise(resolved, is_file=is_file, is_dir=is_dir, family="anima")
 
 
 def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> dict:
-    """Cosmos from_single_file needs a repo id/path string, not a config object."""
-    cfg = ANIMA_BASE_REPO if config is None else config
-    if not isinstance(cfg, str) or not cfg.strip():
+    """from_single_file needs a repo id/path string, not a config object."""
+    if not isinstance(config, str) or not config.strip():
         raise ValueError(
-            "Anima transformer swap needs a Diffusers repo id or local path for config; "
+            "Transformer swap needs a Diffusers repo id or local path for config; "
             "refusing object configs that infer SD1.5"
         )
-    return {"torch_dtype": dtype, "config": cfg}
+    return {"torch_dtype": dtype, "config": config.strip()}
 
 
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:

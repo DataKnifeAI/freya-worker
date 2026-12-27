@@ -106,6 +106,53 @@ def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> 
     return kw
 
 
+def enable_peft_backend(*mods: object) -> list:
+    """diffusers 0.40 gates LoRA on peft>=0.17; this engine pins peft 0.15.x."""
+    prev: list = []
+    for m in mods:
+        if hasattr(m, "USE_PEFT_BACKEND"):
+            prev.append((m, getattr(m, "USE_PEFT_BACKEND")))
+            setattr(m, "USE_PEFT_BACKEND", True)
+    return prev
+
+
+def restore_peft_backend(prev: list) -> None:
+    for m, value in prev:
+        setattr(m, "USE_PEFT_BACKEND", value)
+
+
+def peft_inject_drops_state_dict(version: str) -> bool:
+    """diffusers 0.40 passes state_dict=; peft <0.17 inject_adapter_in_model does not."""
+    nums: list[int] = []
+    for part in version.split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if not digits:
+            break
+        nums.append(int(digits))
+        if len(nums) == 2:
+            break
+    if len(nums) < 2:
+        return False
+    return tuple(nums) < (0, 17)
+
+
+def wrap_peft_inject_adapter(inject_fn, *, drop_state_dict: bool = True):
+    """Optionally drop state_dict= so peft 0.15.x can inject."""
+
+    def wrapped(config, model, adapter_name="default", low_cpu_mem_usage=False, **kwargs):
+        if drop_state_dict:
+            kwargs.pop("state_dict", None)
+        return inject_fn(
+            config,
+            model,
+            adapter_name=adapter_name,
+            low_cpu_mem_usage=low_cpu_mem_usage,
+            **kwargs,
+        )
+
+    return wrapped
+
+
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:
     blob = f"{model} {base_model or ''}".lower()
     if _ANIMA_RE.search(blob):

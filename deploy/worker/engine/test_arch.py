@@ -108,6 +108,55 @@ class PipelineKindTests(unittest.TestCase):
         self.assertIn("PEFT backend is required", src)
         self.assertNotIn("peft in msg.lower()", src)
 
+    def test_peft_inject_drops_state_dict_only_before_017(self) -> None:
+        from arch import peft_inject_drops_state_dict
+
+        self.assertTrue(peft_inject_drops_state_dict("0.15.2"))
+        self.assertFalse(peft_inject_drops_state_dict("0.17.0"))
+        self.assertFalse(peft_inject_drops_state_dict("0.17.1"))
+
+    def test_wrap_peft_inject_drops_state_dict(self) -> None:
+        from arch import wrap_peft_inject_adapter
+
+        seen = {}
+
+        def orig(config, model, adapter_name="default", low_cpu_mem_usage=False):
+            seen["kwargs"] = {
+                "config": config,
+                "adapter_name": adapter_name,
+                "low_cpu_mem_usage": low_cpu_mem_usage,
+            }
+            return model
+
+        wrapped = wrap_peft_inject_adapter(orig)
+        out = wrapped("cfg", "model", adapter_name="lora_0", state_dict={"a": 1}, low_cpu_mem_usage=True)
+        self.assertEqual(out, "model")
+        self.assertEqual(seen["kwargs"]["adapter_name"], "lora_0")
+        self.assertTrue(seen["kwargs"]["low_cpu_mem_usage"])
+
+    def test_enable_peft_backend_flips_imported_flags(self) -> None:
+        from arch import enable_peft_backend
+
+        class Flag:
+            USE_PEFT_BACKEND = False
+
+        m = Flag()
+        prev = enable_peft_backend(m)
+        self.assertTrue(m.USE_PEFT_BACKEND)
+        from arch import restore_peft_backend
+
+        restore_peft_backend(prev)
+        self.assertFalse(m.USE_PEFT_BACKEND)
+
+    def test_apply_loras_enables_peft_backend_before_load(self) -> None:
+        src = Path(__file__).with_name("server.py").read_text()
+        self.assertIn("enable_peft_backend", src)
+        self.assertLess(src.find("enable_peft_backend"), src.find("load_lora_weights"))
+        self.assertIn("inject_adapter_in_model = orig", src)
+        self.assertIn("peft_inject_drops_state_dict", src)
+        self.assertIn("restore_peft_backend", src)
+        self.assertEqual(src.count("peft_flags = []"), 1)
+
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile
         from arch import config_for_single_file

@@ -369,8 +369,7 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
                     if peft_inject_drops_state_dict(getattr(_peft, "__version__", "")):
                         _peft.inject_adapter_in_model = wrap_peft_inject_adapter(orig)
                 except Exception:
-                    orig = None
-                    peft_flags = []
+                    pass
             try:
                 pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
             finally:

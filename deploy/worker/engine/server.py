@@ -332,70 +332,70 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
         pass
     adapters: list[str] = []
     weights: list[float] = []
-    for i, item in enumerate(lora_request):
-        name = (
-            item.get("lora_name")
-            or item.get("loraName")
-            or item.get("name")
-            or item.get("path")
-            or ""
-        )
-        if not name:
-            continue
-        path = _resolve_lora_path(str(name))
-        scale = float(
-            item.get("lora_scale")
-            or item.get("loraScale")
-            or item.get("strength")
-            or item.get("scale")
-            or item.get("weight")
-            or 1.0
-        )
-        adapter = f"lora_{i}"
-        LOG.info("load_lora %s -> %s scale=%s", name, path, scale)
-        try:
-            orig = None
-            peft_flags = []
-            if _freya_kind(pipe) != "anima":
-                try:
-                    import peft as _peft
-                    import diffusers.loaders.lora_base as _lb
-                    import diffusers.loaders.peft as _lp
-                    import diffusers.utils as _du
-                    import diffusers.utils.constants as _dc
-
-                    peft_flags = enable_peft_backend(_dc, _du, _lb, _lp)
-                    orig = _peft.inject_adapter_in_model
-                    if peft_inject_drops_state_dict(getattr(_peft, "__version__", "")):
-                        _peft.inject_adapter_in_model = wrap_peft_inject_adapter(orig)
-                except Exception:
-                    pass
+    orig = None
+    peft_flags = []
+    try:
+        for i, item in enumerate(lora_request):
+            name = (
+                item.get("lora_name")
+                or item.get("loraName")
+                or item.get("name")
+                or item.get("path")
+                or ""
+            )
+            if not name:
+                continue
+            path = _resolve_lora_path(str(name))
+            scale = float(
+                item.get("lora_scale")
+                or item.get("loraScale")
+                or item.get("strength")
+                or item.get("scale")
+                or item.get("weight")
+                or 1.0
+            )
+            adapter = f"lora_{i}"
+            LOG.info("load_lora %s -> %s scale=%s", name, path, scale)
             try:
-                pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
-            finally:
-                restore_peft_backend(peft_flags)
-                if orig is not None:
-                    import peft as _peft
+                if _freya_kind(pipe) != "anima":
+                    try:
+                        import peft as _peft
+                        import diffusers.loaders.lora_base as _lb
+                        import diffusers.loaders.peft as _lp
+                        import diffusers.utils as _du
+                        import diffusers.utils.constants as _dc
 
-                    _peft.inject_adapter_in_model = orig
-        except Exception as e:
-            msg = str(e)
-            if "PEFT backend is required" in msg:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        "This checkpoint pipeline cannot apply PEFT LoRAs. "
-                        "Generate without a LoRA, or switch to an SDXL base. "
-                        f"{e}"
-                    ),
-                ) from e
-            raise
-        adapters.append(adapter)
-        weights.append(scale)
-        names.append(path.stem)
-    if adapters:
-        # Scaled PEFT adapters only — never fuse into weights (cached pipelines would stack).
-        pipe.set_adapters(adapters, adapter_weights=weights)
+                        peft_flags = enable_peft_backend(_dc, _du, _lb, _lp)
+                        orig = _peft.inject_adapter_in_model
+                        if peft_inject_drops_state_dict(getattr(_peft, "__version__", "")):
+                            _peft.inject_adapter_in_model = wrap_peft_inject_adapter(orig)
+                    except Exception:
+                        pass
+                pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+            except Exception as e:
+                msg = str(e)
+                if "PEFT backend is required" in msg:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "This checkpoint pipeline cannot apply PEFT LoRAs. "
+                            "Generate without a LoRA, or switch to an SDXL base. "
+                            f"{e}"
+                        ),
+                    ) from e
+                raise
+            adapters.append(adapter)
+            weights.append(scale)
+            names.append(path.stem)
+        if adapters:
+            # Scaled PEFT adapters only — never fuse into weights (cached pipelines would stack).
+            pipe.set_adapters(adapters, adapter_weights=weights)
+    finally:
+        restore_peft_backend(peft_flags)
+        if orig is not None:
+            import peft as _peft
+
+            _peft.inject_adapter_in_model = orig
     return names
 
 

@@ -156,6 +156,7 @@ class PipelineKindTests(unittest.TestCase):
         self.assertIn("peft_inject_drops_state_dict", src)
         self.assertIn("restore_peft_backend", src)
         self.assertEqual(src.count("peft_flags = []"), 1)
+        self.assertGreater(src.rfind("restore_peft_backend"), src.find("set_adapters"))
 
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile

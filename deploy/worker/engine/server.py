@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
-from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, pipeline_kind
+from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, pipeline_kind, wrap_peft_inject_adapter
 
 LOG = logging.getLogger("freya-engine")
 
@@ -354,6 +354,22 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
         adapter = f"lora_{i}"
         LOG.info("load_lora %s -> %s scale=%s", name, path, scale)
         try:
+            if _freya_kind(pipe) != "anima":
+                try:
+                    import peft as _peft
+                    import diffusers.loaders.lora_base as _lb
+                    import diffusers.loaders.peft as _lp
+                    import diffusers.utils as _du
+                    import diffusers.utils.constants as _dc
+
+                    enable_peft_backend(_dc, _du, _lb, _lp)
+                    if not getattr(_peft.inject_adapter_in_model, "_freya_wrapped", False):
+                        _peft.inject_adapter_in_model = wrap_peft_inject_adapter(
+                            _peft.inject_adapter_in_model
+                        )
+                        _peft.inject_adapter_in_model._freya_wrapped = True
+                except Exception:
+                    pass
             pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
         except Exception as e:
             msg = str(e)

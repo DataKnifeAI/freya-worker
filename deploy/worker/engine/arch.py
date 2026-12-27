@@ -106,6 +106,29 @@ def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> 
     return kw
 
 
+def enable_peft_backend(*mods: object) -> None:
+    """diffusers 0.40 gates LoRA on peft>=0.17; this engine pins peft 0.15.x."""
+    for m in mods:
+        if hasattr(m, "USE_PEFT_BACKEND"):
+            setattr(m, "USE_PEFT_BACKEND", True)
+
+
+def wrap_peft_inject_adapter(inject_fn):
+    """diffusers 0.40 passes state_dict=; peft 0.15.x inject_adapter_in_model does not."""
+
+    def wrapped(config, model, adapter_name="default", low_cpu_mem_usage=False, **kwargs):
+        kwargs.pop("state_dict", None)
+        return inject_fn(
+            config,
+            model,
+            adapter_name=adapter_name,
+            low_cpu_mem_usage=low_cpu_mem_usage,
+            **kwargs,
+        )
+
+    return wrapped
+
+
 def pipeline_kind(model: str, base_model: str | None = None, size: int | None = None) -> str:
     blob = f"{model} {base_model or ''}".lower()
     if _ANIMA_RE.search(blob):

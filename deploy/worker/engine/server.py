@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
-from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, peft_inject_drops_state_dict, pipeline_kind, wrap_peft_inject_adapter
+from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, peft_inject_drops_state_dict, pipeline_kind, restore_peft_backend, wrap_peft_inject_adapter
 
 LOG = logging.getLogger("freya-engine")
 
@@ -355,6 +355,7 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
         LOG.info("load_lora %s -> %s scale=%s", name, path, scale)
         try:
             orig = None
+            peft_flags = []
             if _freya_kind(pipe) != "anima":
                 try:
                     import peft as _peft
@@ -363,15 +364,17 @@ def _apply_loras(pipe: Any, lora_request: list[dict[str, Any]] | None) -> list[s
                     import diffusers.utils as _du
                     import diffusers.utils.constants as _dc
 
-                    enable_peft_backend(_dc, _du, _lb, _lp)
+                    peft_flags = enable_peft_backend(_dc, _du, _lb, _lp)
                     orig = _peft.inject_adapter_in_model
                     if peft_inject_drops_state_dict(getattr(_peft, "__version__", "")):
                         _peft.inject_adapter_in_model = wrap_peft_inject_adapter(orig)
                 except Exception:
                     orig = None
+                    peft_flags = []
             try:
                 pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
             finally:
+                restore_peft_backend(peft_flags)
                 if orig is not None:
                     import peft as _peft
 

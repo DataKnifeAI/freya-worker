@@ -106,11 +106,19 @@ def anima_single_file_kwargs(*, dtype: object, config: object | None = None) -> 
     return kw
 
 
-def enable_peft_backend(*mods: object) -> None:
+def enable_peft_backend(*mods: object) -> list:
     """diffusers 0.40 gates LoRA on peft>=0.17; this engine pins peft 0.15.x."""
+    prev: list = []
     for m in mods:
         if hasattr(m, "USE_PEFT_BACKEND"):
+            prev.append((m, getattr(m, "USE_PEFT_BACKEND")))
             setattr(m, "USE_PEFT_BACKEND", True)
+    return prev
+
+
+def restore_peft_backend(prev: list) -> None:
+    for m, value in prev:
+        setattr(m, "USE_PEFT_BACKEND", value)
 
 
 def peft_inject_drops_state_dict(version: str) -> bool:

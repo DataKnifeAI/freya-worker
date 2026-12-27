@@ -141,8 +141,12 @@ class PipelineKindTests(unittest.TestCase):
             USE_PEFT_BACKEND = False
 
         m = Flag()
-        enable_peft_backend(m)
+        prev = enable_peft_backend(m)
         self.assertTrue(m.USE_PEFT_BACKEND)
+        from arch import restore_peft_backend
+
+        restore_peft_backend(prev)
+        self.assertFalse(m.USE_PEFT_BACKEND)
 
     def test_apply_loras_enables_peft_backend_before_load(self) -> None:
         src = Path(__file__).with_name("server.py").read_text()
@@ -150,6 +154,7 @@ class PipelineKindTests(unittest.TestCase):
         self.assertLess(src.find("enable_peft_backend"), src.find("load_lora_weights"))
         self.assertIn("inject_adapter_in_model = orig", src)
         self.assertIn("peft_inject_drops_state_dict", src)
+        self.assertIn("restore_peft_backend", src)
 
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile

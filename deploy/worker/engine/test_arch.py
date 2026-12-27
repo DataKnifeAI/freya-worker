@@ -108,6 +108,13 @@ class PipelineKindTests(unittest.TestCase):
         self.assertIn("PEFT backend is required", src)
         self.assertNotIn("peft in msg.lower()", src)
 
+    def test_peft_inject_drops_state_dict_only_before_017(self) -> None:
+        from arch import peft_inject_drops_state_dict
+
+        self.assertTrue(peft_inject_drops_state_dict("0.15.2"))
+        self.assertFalse(peft_inject_drops_state_dict("0.17.0"))
+        self.assertFalse(peft_inject_drops_state_dict("0.17.1"))
+
     def test_wrap_peft_inject_drops_state_dict(self) -> None:
         from arch import wrap_peft_inject_adapter
 
@@ -141,6 +148,8 @@ class PipelineKindTests(unittest.TestCase):
         src = Path(__file__).with_name("server.py").read_text()
         self.assertIn("enable_peft_backend", src)
         self.assertLess(src.find("enable_peft_backend"), src.find("load_lora_weights"))
+        self.assertIn("inject_adapter_in_model = orig", src)
+        self.assertIn("peft_inject_drops_state_dict", src)
 
     def test_config_for_single_file_uses_local_transformer_subdir(self) -> None:
         import tempfile

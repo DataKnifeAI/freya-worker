@@ -113,11 +113,27 @@ def enable_peft_backend(*mods: object) -> None:
             setattr(m, "USE_PEFT_BACKEND", True)
 
 
-def wrap_peft_inject_adapter(inject_fn):
-    """diffusers 0.40 passes state_dict=; peft 0.15.x inject_adapter_in_model does not."""
+def peft_inject_drops_state_dict(version: str) -> bool:
+    """diffusers 0.40 passes state_dict=; peft <0.17 inject_adapter_in_model does not."""
+    nums: list[int] = []
+    for part in version.split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if not digits:
+            break
+        nums.append(int(digits))
+        if len(nums) == 2:
+            break
+    if len(nums) < 2:
+        return False
+    return tuple(nums) < (0, 17)
+
+
+def wrap_peft_inject_adapter(inject_fn, *, drop_state_dict: bool = True):
+    """Optionally drop state_dict= so peft 0.15.x can inject."""
 
     def wrapped(config, model, adapter_name="default", low_cpu_mem_usage=False, **kwargs):
-        kwargs.pop("state_dict", None)
+        if drop_state_dict:
+            kwargs.pop("state_dict", None)
         return inject_fn(
             config,
             model,

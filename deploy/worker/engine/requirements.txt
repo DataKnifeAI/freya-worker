@@ -13,3 +13,5 @@ peft==0.15.2
 compel==2.6.0
 # Optional: quieter single-file SDXL loads
 omegaconf==2.3.0
+# ADetailer face detect (Haar). YOLO pt is optional on disk.
+opencv-python-headless==4.10.0.84

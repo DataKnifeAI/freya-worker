@@ -86,6 +86,13 @@ class PipelineKindTests(unittest.TestCase):
         # 0.16+ imports HybridCache from transformers; 5.1.0 does not export it.
         self.assertLess(parts[:2], (0, 16), pin)
 
+    def test_opencv_headless_is_pinned_for_adetailer(self) -> None:
+        pin = None
+        for line in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+            if line.startswith("opencv-python-headless=="):
+                pin = line.split("==", 1)[1].strip()
+        self.assertIsNotNone(pin)
+
     def test_anima_swap_does_not_call_from_single_file_without_config(self) -> None:
         src = Path(__file__).with_name("server.py").read_text()
         self.assertIn("anima_single_file_kwargs", src)

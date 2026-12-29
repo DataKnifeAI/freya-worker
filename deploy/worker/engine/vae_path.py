@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-_SKIP = {"", "automatic", "none", "baked vae", "bakedvae"}
+VAE_SKIP = {"", "automatic", "none", "baked vae", "bakedvae"}
 
 
 def resolve_vae_file(models_dir: Path, name: str | None) -> Path | None:
     raw = str(name or "").strip()
-    if not raw or raw.lower() in _SKIP:
+    if not raw or raw.lower() in VAE_SKIP:
         return None
     root = Path(models_dir).resolve()
     vae_dir = (root / "vae").resolve()

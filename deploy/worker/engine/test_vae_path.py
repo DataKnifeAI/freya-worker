@@ -11,12 +11,14 @@ from vae_path import resolve_vae_file
 
 class ResolveVaeFileTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp()).resolve()
         (self.root / "vae").mkdir()
+        (self.root / "loras").mkdir()
         (self.root / "vae" / "example-sdxl.vae.safetensors").write_bytes(b"x")
+        (self.root / "loras" / "example.safetensors").write_bytes(b"x")
 
     def test_skips_automatic_and_none(self) -> None:
-        for name in ("", None, "Automatic", "None", "Baked VAE"):
+        for name in ("", None, "Automatic", "None", "Baked VAE", "bakedvae"):
             self.assertIsNone(resolve_vae_file(self.root, name))
 
     def test_matches_basename_in_vae_dir(self) -> None:
@@ -29,7 +31,7 @@ class ResolveVaeFileTests(unittest.TestCase):
 
     def test_rejects_missing_and_traversal(self) -> None:
         self.assertIsNone(resolve_vae_file(self.root, "missing.vae.safetensors"))
-        self.assertIsNone(resolve_vae_file(self.root, "../loras/example.safetensors"))
+        self.assertIsNone(resolve_vae_file(self.root, "vae/../loras/example.safetensors"))
 
 
 if __name__ == "__main__":

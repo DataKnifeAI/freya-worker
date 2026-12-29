@@ -30,7 +30,7 @@ _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
 from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, peft_inject_drops_state_dict, pipeline_kind, restore_peft_backend, wrap_peft_inject_adapter
-from vae_path import resolve_vae_file
+from vae_path import VAE_SKIP, resolve_vae_file
 
 LOG = logging.getLogger("freya-engine")
 
@@ -52,6 +52,8 @@ _lock = threading.Lock()
 _pipe: Any = None
 _loaded_model: str | None = None
 _loaded_loras: list[str] = []
+_baked_vae: Any = None
+_loaded_vae_key: str | None = None
 
 
 class GenerateReq(BaseModel):
@@ -154,7 +156,7 @@ def _resolve_lora_path(name: str) -> Path:
 
 
 def _unload_locked() -> None:
-    global _pipe, _loaded_model, _loaded_loras
+    global _pipe, _loaded_model, _loaded_loras, _baked_vae, _loaded_vae_key
     if _pipe is not None:
         try:
             del _pipe
@@ -163,6 +165,8 @@ def _unload_locked() -> None:
     _pipe = None
     _loaded_model = None
     _loaded_loras = []
+    _baked_vae = None
+    _loaded_vae_key = None
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -476,24 +480,34 @@ def _resolve_sampler(name: str | None) -> tuple[str, str, str | None]:
 
 
 def _apply_vae(pipe: Any, vae_name: str | None) -> str | None:
-    """Swap the pipeline VAE when a models/vae file matches the A1111 name."""
+    """Swap the pipeline VAE for this request; restore the baked VAE otherwise."""
+    global _baked_vae, _loaded_vae_key
+    if _baked_vae is None:
+        _baked_vae = pipe.vae
     path = resolve_vae_file(MODELS_DIR, vae_name)
     if path is None:
-        if str(vae_name or "").strip() and str(vae_name).strip().lower() not in {
-            "automatic",
-            "none",
-            "baked vae",
-        }:
+        raw = str(vae_name or "").strip()
+        if raw and raw.lower() not in VAE_SKIP:
             LOG.warning("vae not installed: %s", vae_name)
+        if pipe.vae is not _baked_vae:
+            pipe.vae = _baked_vae
+        _loaded_vae_key = None
         return None
+    key = str(path)
+    rel = str(path.relative_to(MODELS_DIR)) if path.is_relative_to(MODELS_DIR) else path.name
+    if _loaded_vae_key == key and pipe.vae is not _baked_vae:
+        return rel
     from diffusers import AutoencoderKL
 
-    dtype = getattr(pipe, "dtype", None) or torch.float16
+    baked = _baked_vae or pipe.vae
+    dtype = getattr(baked, "dtype", None) or getattr(pipe, "dtype", None) or torch.float16
     vae = AutoencoderKL.from_single_file(str(path), torch_dtype=dtype)
     device = getattr(pipe, "device", _device())
     vae.to(device)
     pipe.vae = vae
-    return str(path.relative_to(MODELS_DIR)) if path.is_relative_to(MODELS_DIR) else path.name
+    _loaded_vae_key = key
+    return rel
+
 
 def _apply_scheduler(pipe: Any, sampler: str | None) -> tuple[str | None, str | None, str | None]:
     """Set a Diffusers scheduler. On failure, keep the pipeline default and record it."""
@@ -905,6 +919,7 @@ def generate(req: GenerateReq) -> JSONResponse:
                     "samplerNote": sampler_note,
                     "clipSkip": clip_skip,
                     "clipSkipApplied": clip_applied,
+                    "vae": vae_applied,
                     "seed": base_seed,
                     "quantity": quantity,
                     "negative_prompt": req.negative_prompt,

@@ -30,6 +30,7 @@ _ENGINE_DIR = Path(__file__).resolve().parent
 if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
 from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, peft_inject_drops_state_dict, pipeline_kind, restore_peft_backend, wrap_peft_inject_adapter
+from vae_path import VAE_SKIP, resolve_vae_file
 
 LOG = logging.getLogger("freya-engine")
 
@@ -51,6 +52,8 @@ _lock = threading.Lock()
 _pipe: Any = None
 _loaded_model: str | None = None
 _loaded_loras: list[str] = []
+_baked_vae: Any = None
+_loaded_vae_key: str | None = None
 
 
 class GenerateReq(BaseModel):
@@ -70,6 +73,7 @@ class GenerateReq(BaseModel):
     base_model: str | None = Field(default=None, alias="baseModel")
     frames: int | None = None
     format: str | None = None
+    vae: str | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -152,7 +156,7 @@ def _resolve_lora_path(name: str) -> Path:
 
 
 def _unload_locked() -> None:
-    global _pipe, _loaded_model, _loaded_loras
+    global _pipe, _loaded_model, _loaded_loras, _baked_vae, _loaded_vae_key
     if _pipe is not None:
         try:
             del _pipe
@@ -161,6 +165,8 @@ def _unload_locked() -> None:
     _pipe = None
     _loaded_model = None
     _loaded_loras = []
+    _baked_vae = None
+    _loaded_vae_key = None
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -472,6 +478,45 @@ def _resolve_sampler(name: str | None) -> tuple[str, str, str | None]:
     return applied, kind, note
 
 
+
+def _apply_vae(pipe: Any, vae_name: str | None) -> str | None:
+    """Swap the pipeline VAE for this request; restore the baked VAE otherwise."""
+    global _baked_vae, _loaded_vae_key
+    if _baked_vae is None:
+        _baked_vae = pipe.vae
+    path = resolve_vae_file(MODELS_DIR, vae_name)
+    if path is None:
+        raw = str(vae_name or "").strip()
+        if raw and raw.lower() not in VAE_SKIP:
+            LOG.warning("vae not installed: %s", vae_name)
+        if pipe.vae is not _baked_vae:
+            pipe.vae = _baked_vae
+        _loaded_vae_key = None
+        return None
+    key = str(path)
+    rel = str(path.relative_to(MODELS_DIR)) if path.is_relative_to(MODELS_DIR) else path.name
+    if _loaded_vae_key == key and pipe.vae is not _baked_vae:
+        return rel
+    from diffusers import AutoencoderKL
+
+    baked = _baked_vae or pipe.vae
+    dtype = getattr(baked, "dtype", None) or getattr(pipe, "dtype", None) or _dtype()
+    try:
+        vae = AutoencoderKL.from_single_file(str(path), torch_dtype=dtype)
+        device = getattr(pipe, "device", _device())
+        vae.to(device)
+        vae.eval()
+        pipe.vae = vae
+        _loaded_vae_key = key
+        return rel
+    except Exception as e:
+        LOG.warning("vae load failed for %s: %s", path, e)
+        if pipe.vae is not _baked_vae:
+            pipe.vae = _baked_vae
+        _loaded_vae_key = None
+        return None
+
+
 def _apply_scheduler(pipe: Any, sampler: str | None) -> tuple[str | None, str | None, str | None]:
     """Set a Diffusers scheduler. On failure, keep the pipeline default and record it."""
     if _freya_kind(pipe) == "anima":
@@ -731,6 +776,7 @@ def generate_gif(req: GenerateReq) -> JSONResponse:
     with _lock:
         try:
             pipe, lora_names = _ensure_pipe(model, req.base_model, req.lora_request)
+            vae_applied = _apply_vae(pipe, req.vae)
             applied, scheduler, sampler_note = _apply_scheduler(pipe, req.sampler)
             images = []
             clip_applied = False
@@ -779,6 +825,7 @@ def generate_gif(req: GenerateReq) -> JSONResponse:
                     "scheduler": scheduler,
                     "samplerNote": sampler_note,
                     "clipSkip": clip_skip,
+                    "vae": vae_applied,
                     "clipSkipApplied": clip_applied,
                     "quantity": 1,
                     "width": width,
@@ -823,6 +870,7 @@ def generate(req: GenerateReq) -> JSONResponse:
     with _lock:
         try:
             pipe, lora_names = _ensure_pipe(model, req.base_model, req.lora_request)
+            vae_applied = _apply_vae(pipe, req.vae)
             applied, scheduler, sampler_note = _apply_scheduler(pipe, req.sampler)
             data = []
             clip_applied = False
@@ -879,6 +927,7 @@ def generate(req: GenerateReq) -> JSONResponse:
                     "samplerNote": sampler_note,
                     "clipSkip": clip_skip,
                     "clipSkipApplied": clip_applied,
+                    "vae": vae_applied,
                     "seed": base_seed,
                     "quantity": quantity,
                     "negative_prompt": req.negative_prompt,

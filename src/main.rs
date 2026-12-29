@@ -686,6 +686,8 @@ struct GenReq {
     clip_skip: Option<u32>,
     #[serde(default, alias = "n")]
     quantity: Option<u32>,
+    #[serde(default)]
+    vae: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -857,6 +859,7 @@ async fn generate(
             "sampler": req.sampler,
             "clipSkip": req.clip_skip,
             "quantity": req.quantity.unwrap_or(1).clamp(1, 4),
+            "vae": req.vae,
             "n": req.quantity.unwrap_or(1).clamp(1, 4),
         });
         info!(

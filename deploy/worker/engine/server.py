@@ -876,7 +876,7 @@ def generate_gif(req: GenerateReq) -> JSONResponse:
                     "samplerNote": sampler_note,
                     "clipSkip": clip_skip,
                     "vae": vae_applied,
-                    "adetailerApplied": ad_n,
+                    "adetailerApplied": 0,
                     "clipSkipApplied": clip_applied,
                     "quantity": 1,
                     "width": width,

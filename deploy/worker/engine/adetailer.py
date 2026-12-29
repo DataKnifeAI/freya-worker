@@ -71,7 +71,7 @@ def expand_box(
     x2 = min(width, x2 + pad)
     y2 = min(height, y2 + pad)
     if x2 <= x1 or y2 <= y1:
-        return (0, 0, width, height)
+        return None
     return (x1, y1, x2, y2)
 
 
@@ -96,7 +96,8 @@ def apply_adetailer(image, params, detect, refine_crop):
     pad = int(params.get("padding") or 0)
     for box in boxes:
         expanded = expand_box(tuple(box), pad, width, height)
-        x1, y1, x2, y2 = expanded
+        if expanded is None:
+            continue
         crop = out.crop(expanded) if hasattr(out, "crop") else None
         if crop is None:
             continue
@@ -106,7 +107,55 @@ def apply_adetailer(image, params, detect, refine_crop):
     return out, count
 
 
+def detector_kind(model: str | None) -> str:
+    name = str(model or "").lower()
+    if "yolo" in name or name.endswith(".pt"):
+        return "yolo"
+    return "haar"
+
+
 def detect_faces(image, params=None):
+    params = params or {}
+    kind = detector_kind(params.get("model"))
+    if kind == "yolo":
+        boxes = _detect_faces_yolo(image, params)
+        if boxes is not None:
+            return boxes
+    return _detect_faces_haar(image, params)
+
+
+def _detect_faces_yolo(image, params):
+    """Return boxes, or None to fall back to Haar when YOLO is not installed."""
+    try:
+        from ultralytics import YOLO
+    except ImportError:
+        return None
+    from pathlib import Path
+    name = str(params.get("model") or "face_yolov8n.pt")
+    roots = [Path("/models/adetailer"), Path("/models/yolo")]
+    path = None
+    for root in roots:
+        cand = root / Path(name).name
+        if cand.is_file():
+            path = cand
+            break
+    if path is None:
+        return None
+    try:
+        model = YOLO(str(path))
+        conf = float(params.get("confidence") or 0.3)
+        results = model.predict(image, conf=conf, verbose=False)
+    except Exception:
+        return None
+    boxes = []
+    for r in results or []:
+        for b in getattr(r, "boxes", []) or []:
+            xyxy = b.xyxy[0].tolist()
+            boxes.append((int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3])))
+    return boxes
+
+
+def _detect_faces_haar(image, params=None):
     """Haar face boxes. Empty if OpenCV is missing or nothing is found."""
     try:
         import cv2

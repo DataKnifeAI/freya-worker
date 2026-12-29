@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from adetailer import apply_adetailer, expand_box, parse_adetailer, paste_refined_crop
+from adetailer import apply_adetailer, detector_kind, expand_box, parse_adetailer, paste_refined_crop
 
 
 class ParseAdetailerTests(unittest.TestCase):
@@ -37,6 +37,9 @@ class ExpandBoxTests(unittest.TestCase):
     def test_pads_and_clamps_to_image(self) -> None:
         box = expand_box((10, 10, 30, 30), padding=8, width=40, height=40)
         self.assertEqual(box, (2, 2, 38, 38))
+
+    def test_skips_degenerate_box(self) -> None:
+        self.assertIsNone(expand_box((10, 10, 10, 10), padding=0, width=40, height=40))
 
 
 if __name__ == "__main__":
@@ -105,3 +108,11 @@ class ApplyAdetailerTests(unittest.TestCase):
         self.assertEqual(n, 1)
         self.assertEqual(calls, [(2, 2)])
         self.assertEqual(out.getpixel((2, 2)), (1, 2, 3))
+
+
+class DetectorKindTests(unittest.TestCase):
+    def test_yolo_filename_is_yolo(self) -> None:
+        self.assertEqual(detector_kind("face_yolov8n.pt"), "yolo")
+
+    def test_other_names_are_haar(self) -> None:
+        self.assertEqual(detector_kind("mediapipe_face_full"), "haar")

@@ -638,26 +638,19 @@ def _encode_a1111_prompts(
     pipe: Any, prompt: str, negative: str | None, clip_skip: int | None
 ) -> dict[str, Any]:
     """Encode with Compel so (word) and (word:1.2) match A1111-style conditioning."""
-    from compel import Compel
+    from compel import Compel, CompelForSDXL
 
     device = getattr(pipe, "device", _device())
     if _sdxl_pipeline(pipe):
-        compel = Compel(
-            tokenizer=[pipe.tokenizer, pipe.tokenizer_2],
-            text_encoder=[pipe.text_encoder, pipe.text_encoder_2],
-            returned_embeddings_type=_compel_embeddings_type(clip_skip, sdxl=True),
-            requires_pooled=[False, True],
-            truncate_long_prompts=False,
-            device=device,
-        )
-        neg_text = negative or ""
-        # Batch both prompts so Compel pads to the same sequence length (long prompt + short negative).
-        cond, pooled = compel([prompt, neg_text])
+        # Dual-tokenizer Compel hits EmbeddingsProviderMulti.empty_z on 2.6.
+        # CompelForSDXL encodes CLIP-L/G separately (clip skip 2 / penultimate).
+        wrapper = CompelForSDXL(pipe, device=str(device) if device is not None else None)
+        cond = wrapper(prompt, negative_prompt=negative or "")
         return {
-            "prompt_embeds": cond[0:1],
-            "pooled_prompt_embeds": pooled[0:1],
-            "negative_prompt_embeds": cond[1:2],
-            "negative_pooled_prompt_embeds": pooled[1:2],
+            "prompt_embeds": cond.embeds,
+            "pooled_prompt_embeds": cond.pooled_embeds,
+            "negative_prompt_embeds": cond.negative_embeds,
+            "negative_pooled_prompt_embeds": cond.negative_pooled_embeds,
         }
     compel = Compel(
         tokenizer=pipe.tokenizer,

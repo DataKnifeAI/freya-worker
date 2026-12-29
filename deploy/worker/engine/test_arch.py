@@ -93,6 +93,11 @@ class PipelineKindTests(unittest.TestCase):
                 pin = line.split("==", 1)[1].strip()
         self.assertIsNotNone(pin)
 
+    def test_sdxl_prompt_encode_uses_compel_for_sdxl(self) -> None:
+        src = Path(__file__).with_name("server.py").read_text()
+        self.assertIn("CompelForSDXL", src)
+        self.assertNotIn("tokenizer=[pipe.tokenizer, pipe.tokenizer_2]", src)
+
     def test_dockerfile_copies_engine_helper_modules(self) -> None:
         docker = Path(__file__).resolve().parents[3] / "Dockerfile"
         text = docker.read_text()

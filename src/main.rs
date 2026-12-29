@@ -688,6 +688,8 @@ struct GenReq {
     quantity: Option<u32>,
     #[serde(default)]
     vae: Option<String>,
+    #[serde(default)]
+    adetailer: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -860,6 +862,7 @@ async fn generate(
             "clipSkip": req.clip_skip,
             "quantity": req.quantity.unwrap_or(1).clamp(1, 4),
             "vae": req.vae,
+            "adetailer": req.adetailer,
             "n": req.quantity.unwrap_or(1).clamp(1, 4),
         });
         info!(

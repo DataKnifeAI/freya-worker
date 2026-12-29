@@ -31,6 +31,7 @@ if str(_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(_ENGINE_DIR))
 from arch import ANIMA_BASE_REPO, anima_modular_base, anima_single_file_kwargs, enable_peft_backend, peft_inject_drops_state_dict, pipeline_kind, restore_peft_backend, wrap_peft_inject_adapter
 from vae_path import VAE_SKIP, resolve_vae_file
+from adetailer import apply_adetailer, detect_faces, parse_adetailer
 
 LOG = logging.getLogger("freya-engine")
 
@@ -74,6 +75,7 @@ class GenerateReq(BaseModel):
     frames: int | None = None
     format: str | None = None
     vae: str | None = None
+    adetailer: dict[str, Any] | None = None
 
     model_config = {"populate_by_name": True}
 
@@ -517,6 +519,54 @@ def _apply_vae(pipe: Any, vae_name: str | None) -> str | None:
         return None
 
 
+
+def _adetailer_refine_crop(pipe: Any, prompt: str, negative: str | None, steps: int, guidance: float, seed: int, clip_skip: int | None):
+    def refine(crop, params):
+        strength = float(params.get("denoising") or 0.4)
+        strength = max(0.05, min(strength, 0.9))
+        try:
+            from diffusers import AutoPipelineForImage2Image
+            i2i = AutoPipelineForImage2Image.from_pipe(pipe)
+        except Exception as e:
+            LOG.warning("adetailer img2img unavailable: %s", e)
+            return crop
+        kwargs: dict[str, Any] = {
+            "image": crop,
+            "strength": strength,
+            "num_inference_steps": max(4, min(int(steps), 40)),
+            "guidance_scale": guidance,
+            "generator": _seed_generator(seed),
+        }
+        kwargs.update(_generation_prompt_kwargs(pipe, prompt, negative, clip_skip))
+        try:
+            out = i2i(**kwargs)
+            return _pipe_images(out)[0]
+        except Exception as e:
+            LOG.warning("adetailer refine failed: %s", e)
+            return crop
+    return refine
+
+
+def _run_adetailer(pipe: Any, image: Any, req: GenerateReq, prompt: str, steps: int, guidance: float, seed: int, clip_skip: int | None) -> tuple[Any, int]:
+    params = parse_adetailer(req.adetailer or {})
+    if not params:
+        return image, 0
+    try:
+        out, n = apply_adetailer(
+            image,
+            params,
+            detect_faces,
+            _adetailer_refine_crop(pipe, prompt, req.negative_prompt, steps, guidance, seed, clip_skip),
+        )
+        if n:
+            LOG.info("adetailer refined %s face(s) model=%s denoise=%s", n, params.get("model"), params.get("denoising"))
+        else:
+            LOG.info("adetailer found no faces model=%s", params.get("model"))
+        return out, n
+    except Exception as e:
+        LOG.warning("adetailer skipped: %s", e)
+        return image, 0
+
 def _apply_scheduler(pipe: Any, sampler: str | None) -> tuple[str | None, str | None, str | None]:
     """Set a Diffusers scheduler. On failure, keep the pipeline default and record it."""
     if _freya_kind(pipe) == "anima":
@@ -826,6 +876,7 @@ def generate_gif(req: GenerateReq) -> JSONResponse:
                     "samplerNote": sampler_note,
                     "clipSkip": clip_skip,
                     "vae": vae_applied,
+                    "adetailerApplied": 0,
                     "clipSkipApplied": clip_applied,
                     "quantity": 1,
                     "width": width,
@@ -874,6 +925,7 @@ def generate(req: GenerateReq) -> JSONResponse:
             applied, scheduler, sampler_note = _apply_scheduler(pipe, req.sampler)
             data = []
             clip_applied = False
+            ad_n = 0
             for i in range(quantity):
                 seed_i = (base_seed + i) & 0xFFFFFFFF
                 generator = _seed_generator(seed_i)
@@ -903,6 +955,9 @@ def generate(req: GenerateReq) -> JSONResponse:
                 out, used_clip = _call_pipe(pipe, kwargs, clip_skip)
                 clip_applied = clip_applied or used_clip
                 image = _pipe_images(out)[0]
+                image, ad_n = _run_adetailer(
+                    pipe, image, req, prompt, steps, guidance, seed_i, clip_skip
+                )
                 buf = io.BytesIO()
                 image.save(buf, format="PNG")
                 b64 = base64.b64encode(buf.getvalue()).decode("ascii")

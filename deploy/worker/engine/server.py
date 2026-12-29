@@ -634,16 +634,21 @@ def _compel_embeddings_type(clip_skip: int | None, sdxl: bool):
     return ReturnedEmbeddingsType.LAST_HIDDEN_STATES_NORMALIZED
 
 
-def _encode_a1111_prompts(
-    pipe: Any, prompt: str, negative: str | None, clip_skip: int | None
-) -> dict[str, Any]:
-    """Encode with Compel so (word) and (word:1.2) match A1111-style conditioning."""
-    from compel import Compel, CompelForSDXL
 
-    device = getattr(pipe, "device", _device())
-    if _sdxl_pipeline(pipe):
-        # Dual-tokenizer Compel hits EmbeddingsProviderMulti.empty_z on 2.6.
-        # CompelForSDXL encodes CLIP-L/G separately (clip skip 2 / penultimate).
+def _import_compel_for_sdxl():
+    try:
+        from compel import CompelForSDXL
+        return CompelForSDXL
+    except ImportError:
+        from compel.convenience_wrappers import CompelForSDXL
+        return CompelForSDXL
+
+
+def _encode_sdxl_prompts(pipe: Any, prompt: str, negative: str | None, clip_skip: int | None, device: Any) -> dict[str, Any]:
+    """CLIP-L/G encode. clip_skip>1 uses penultimate (A1111 skip 2)."""
+    skip = max(1, int(clip_skip) if clip_skip is not None else 2)
+    if skip > 1:
+        CompelForSDXL = _import_compel_for_sdxl()
         wrapper = CompelForSDXL(pipe, device=str(device) if device is not None else None)
         cond = wrapper(prompt, negative_prompt=negative or "")
         return {
@@ -652,6 +657,53 @@ def _encode_a1111_prompts(
             "negative_prompt_embeds": cond.negative_embeds,
             "negative_pooled_prompt_embeds": cond.negative_pooled_embeds,
         }
+    from compel import Compel, ReturnedEmbeddingsType
+
+    last = ReturnedEmbeddingsType.LAST_HIDDEN_STATES_NORMALIZED
+    c1 = Compel(
+        tokenizer=pipe.tokenizer,
+        text_encoder=pipe.text_encoder,
+        returned_embeddings_type=last,
+        truncate_long_prompts=False,
+        device=device,
+    )
+    c2 = Compel(
+        tokenizer=pipe.tokenizer_2,
+        text_encoder=pipe.text_encoder_2,
+        returned_embeddings_type=last,
+        requires_pooled=True,
+        truncate_long_prompts=False,
+        device=device,
+    )
+    neg = negative or ""
+    left = c1([prompt, neg])
+    right, pooled = c2([prompt, neg])
+    if left.shape[1] != right.shape[1]:
+        n = max(left.shape[1], right.shape[1])
+        if left.shape[1] < n:
+            pad, _ = c2([""])
+            left = torch.cat([left, pad.repeat(left.shape[0], (n - left.shape[1]) // pad.shape[1], 1)], dim=1)
+        if right.shape[1] < n:
+            pad = c1([""])
+            right = torch.cat([right, pad.repeat(right.shape[0], (n - right.shape[1]) // pad.shape[1], 1)], dim=1)
+    embeds = torch.cat([left, right], dim=-1)
+    return {
+        "prompt_embeds": embeds[0:1],
+        "pooled_prompt_embeds": pooled[0:1],
+        "negative_prompt_embeds": embeds[1:2],
+        "negative_pooled_prompt_embeds": pooled[1:2],
+    }
+
+
+def _encode_a1111_prompts(
+    pipe: Any, prompt: str, negative: str | None, clip_skip: int | None
+) -> dict[str, Any]:
+    """Encode with Compel so (word) and (word:1.2) match A1111-style conditioning."""
+    from compel import Compel
+
+    device = getattr(pipe, "device", _device())
+    if _sdxl_pipeline(pipe):
+        return _encode_sdxl_prompts(pipe, prompt, negative, clip_skip, device)
     compel = Compel(
         tokenizer=pipe.tokenizer,
         text_encoder=pipe.text_encoder,

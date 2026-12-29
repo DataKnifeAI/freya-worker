@@ -500,13 +500,21 @@ def _apply_vae(pipe: Any, vae_name: str | None) -> str | None:
     from diffusers import AutoencoderKL
 
     baked = _baked_vae or pipe.vae
-    dtype = getattr(baked, "dtype", None) or getattr(pipe, "dtype", None) or torch.float16
-    vae = AutoencoderKL.from_single_file(str(path), torch_dtype=dtype)
-    device = getattr(pipe, "device", _device())
-    vae.to(device)
-    pipe.vae = vae
-    _loaded_vae_key = key
-    return rel
+    dtype = getattr(baked, "dtype", None) or getattr(pipe, "dtype", None) or _dtype()
+    try:
+        vae = AutoencoderKL.from_single_file(str(path), torch_dtype=dtype)
+        device = getattr(pipe, "device", _device())
+        vae.to(device)
+        vae.eval()
+        pipe.vae = vae
+        _loaded_vae_key = key
+        return rel
+    except Exception as e:
+        LOG.warning("vae load failed for %s: %s", path, e)
+        if pipe.vae is not _baked_vae:
+            pipe.vae = _baked_vae
+        _loaded_vae_key = None
+        return None
 
 
 def _apply_scheduler(pipe: Any, sampler: str | None) -> tuple[str | None, str | None, str | None]:

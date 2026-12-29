@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,11 +12,15 @@ from vae_path import resolve_vae_file
 
 class ResolveVaeFileTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp()).resolve()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
         (self.root / "vae").mkdir()
         (self.root / "loras").mkdir()
         (self.root / "vae" / "example-sdxl.vae.safetensors").write_bytes(b"x")
         (self.root / "loras" / "example.safetensors").write_bytes(b"x")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
 
     def test_skips_automatic_and_none(self) -> None:
         for name in ("", None, "Automatic", "None", "Baked VAE", "bakedvae"):

@@ -634,6 +634,54 @@ def _compel_embeddings_type(clip_skip: int | None, sdxl: bool):
     return ReturnedEmbeddingsType.LAST_HIDDEN_STATES_NORMALIZED
 
 
+
+def _pad_seq(tensor: Any, length: int) -> Any:
+    cur = int(tensor.shape[1])
+    if cur == length:
+        return tensor
+    if cur > length:
+        return tensor[:, :length, :]
+    pad = torch.zeros(
+        (tensor.shape[0], length - cur, tensor.shape[2]),
+        dtype=tensor.dtype,
+        device=tensor.device,
+    )
+    return torch.cat([tensor, pad], dim=1)
+
+
+def _encode_sdxl_prompts(pipe: Any, prompt: str, negative: str | None, clip_skip: int | None, device: Any) -> dict[str, Any]:
+    """Encode CLIP-L and CLIP-G separately. Dual-tokenizer Compel 2.6 hits empty_z."""
+    from compel import Compel
+
+    kind = _compel_embeddings_type(clip_skip, sdxl=True)
+    c1 = Compel(
+        tokenizer=pipe.tokenizer,
+        text_encoder=pipe.text_encoder,
+        returned_embeddings_type=kind,
+        truncate_long_prompts=False,
+        device=device,
+    )
+    c2 = Compel(
+        tokenizer=pipe.tokenizer_2,
+        text_encoder=pipe.text_encoder_2,
+        returned_embeddings_type=kind,
+        requires_pooled=True,
+        truncate_long_prompts=False,
+        device=device,
+    )
+    neg = negative or ""
+    left = c1([prompt, neg])
+    right, pooled = c2([prompt, neg])
+    n = max(int(left.shape[1]), int(right.shape[1]))
+    embeds = torch.cat([_pad_seq(left, n), _pad_seq(right, n)], dim=-1)
+    return {
+        "prompt_embeds": embeds[0:1],
+        "pooled_prompt_embeds": pooled[0:1],
+        "negative_prompt_embeds": embeds[1:2],
+        "negative_pooled_prompt_embeds": pooled[1:2],
+    }
+
+
 def _encode_a1111_prompts(
     pipe: Any, prompt: str, negative: str | None, clip_skip: int | None
 ) -> dict[str, Any]:
@@ -642,23 +690,7 @@ def _encode_a1111_prompts(
 
     device = getattr(pipe, "device", _device())
     if _sdxl_pipeline(pipe):
-        compel = Compel(
-            tokenizer=[pipe.tokenizer, pipe.tokenizer_2],
-            text_encoder=[pipe.text_encoder, pipe.text_encoder_2],
-            returned_embeddings_type=_compel_embeddings_type(clip_skip, sdxl=True),
-            requires_pooled=[False, True],
-            truncate_long_prompts=False,
-            device=device,
-        )
-        neg_text = negative or ""
-        # Batch both prompts so Compel pads to the same sequence length (long prompt + short negative).
-        cond, pooled = compel([prompt, neg_text])
-        return {
-            "prompt_embeds": cond[0:1],
-            "pooled_prompt_embeds": pooled[0:1],
-            "negative_prompt_embeds": cond[1:2],
-            "negative_pooled_prompt_embeds": pooled[1:2],
-        }
+        return _encode_sdxl_prompts(pipe, prompt, negative, clip_skip, device)
     compel = Compel(
         tokenizer=pipe.tokenizer,
         text_encoder=pipe.text_encoder,

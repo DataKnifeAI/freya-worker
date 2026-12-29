@@ -42,9 +42,6 @@ class ExpandBoxTests(unittest.TestCase):
         self.assertIsNone(expand_box((10, 10, 10, 10), padding=0, width=40, height=40))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class _Pix:
     def __init__(self, w, h, fill=(0, 0, 0)):
@@ -116,3 +113,35 @@ class DetectorKindTests(unittest.TestCase):
 
     def test_other_names_are_haar(self) -> None:
         self.assertEqual(detector_kind("mediapipe_face_full"), "haar")
+
+
+class DetectFacesContractTests(unittest.TestCase):
+    def test_missing_yolo_weights_do_not_haar_fallback(self) -> None:
+        calls = []
+
+        def fake_yolo(image, params):
+            calls.append("yolo")
+            return None
+
+        def fake_haar(image, params):
+            calls.append("haar")
+            return [(1, 1, 2, 2)]
+
+        import adetailer as m
+        orig_y, orig_h = m._detect_faces_yolo, m._detect_faces_haar
+        m._detect_faces_yolo, m._detect_faces_haar = fake_yolo, fake_haar
+        try:
+            boxes = m.detect_faces(object(), {"model": "face_yolov8n.pt"})
+        finally:
+            m._detect_faces_yolo, m._detect_faces_haar = orig_y, orig_h
+        self.assertEqual(boxes, [])
+        self.assertEqual(calls, ["yolo"])
+
+    def test_haar_min_neighbors_follows_confidence(self) -> None:
+        import adetailer as m
+        self.assertEqual(m.haar_min_neighbors(0.3), 4)
+        self.assertGreater(m.haar_min_neighbors(0.8), m.haar_min_neighbors(0.3))
+
+
+if __name__ == "__main__":
+    unittest.main()

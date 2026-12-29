@@ -107,6 +107,14 @@ def apply_adetailer(image, params, detect, refine_crop):
     return out, count
 
 
+
+def haar_min_neighbors(confidence: float) -> int:
+    c = float(confidence)
+    if c <= 0:
+        return 3
+    return max(3, min(8, round(c * 12)))
+
+
 def detector_kind(model: str | None) -> str:
     name = str(model or "").lower()
     if "yolo" in name or name.endswith(".pt"):
@@ -119,8 +127,7 @@ def detect_faces(image, params=None):
     kind = detector_kind(params.get("model"))
     if kind == "yolo":
         boxes = _detect_faces_yolo(image, params)
-        if boxes is not None:
-            return boxes
+        return [] if boxes is None else boxes
     return _detect_faces_haar(image, params)
 
 
@@ -168,7 +175,8 @@ def _detect_faces_haar(image, params=None):
     cascade = cv2.CascadeClassifier(path)
     if cascade.empty():
         return []
-    hits = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4)
+    neighbors = haar_min_neighbors((params or {}).get("confidence") or 0.3)
+    hits = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=neighbors)
     boxes = []
     for (x, y, w, h) in hits:
         boxes.append((int(x), int(y), int(x + w), int(y + h)))

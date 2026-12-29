@@ -93,12 +93,14 @@ class PipelineKindTests(unittest.TestCase):
                 pin = line.split("==", 1)[1].strip()
         self.assertIsNotNone(pin)
 
-    def test_sdxl_prompt_encode_uses_compel_for_sdxl(self) -> None:
+    def test_sdxl_prompt_encode_uses_split_compel(self) -> None:
         src = Path(__file__).with_name("server.py").read_text()
-        self.assertIn("CompelForSDXL", src)
-        self.assertIn("except ImportError", src)
-        self.assertIn("skip > 1", src)
+        self.assertNotIn("CompelForSDXL", src)
         self.assertNotIn("tokenizer=[pipe.tokenizer, pipe.tokenizer_2]", src)
+        self.assertIn("_compel_embeddings_type(clip_skip, sdxl=True)", src)
+        self.assertIn("tokenizer=pipe.tokenizer_2", src)
+        self.assertIn("truncate_long_prompts=False", src)
+        self.assertIn("def _pad_seq", src)
 
     def test_dockerfile_copies_engine_helper_modules(self) -> None:
         docker = Path(__file__).resolve().parents[3] / "Dockerfile"

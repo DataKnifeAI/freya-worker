@@ -635,42 +635,36 @@ def _compel_embeddings_type(clip_skip: int | None, sdxl: bool):
 
 
 
-def _import_compel_for_sdxl():
-    try:
-        from compel import CompelForSDXL
-        return CompelForSDXL
-    except ImportError:
-        from compel.convenience_wrappers import CompelForSDXL
-        return CompelForSDXL
+def _pad_seq(tensor: Any, length: int) -> Any:
+    cur = int(tensor.shape[1])
+    if cur == length:
+        return tensor
+    if cur > length:
+        return tensor[:, :length, :]
+    pad = torch.zeros(
+        (tensor.shape[0], length - cur, tensor.shape[2]),
+        dtype=tensor.dtype,
+        device=tensor.device,
+    )
+    return torch.cat([tensor, pad], dim=1)
 
 
 def _encode_sdxl_prompts(pipe: Any, prompt: str, negative: str | None, clip_skip: int | None, device: Any) -> dict[str, Any]:
-    """CLIP-L/G encode. clip_skip>1 uses penultimate (A1111 skip 2)."""
-    skip = max(1, int(clip_skip) if clip_skip is not None else 2)
-    if skip > 1:
-        CompelForSDXL = _import_compel_for_sdxl()
-        wrapper = CompelForSDXL(pipe, device=str(device) if device is not None else None)
-        cond = wrapper(prompt, negative_prompt=negative or "")
-        return {
-            "prompt_embeds": cond.embeds,
-            "pooled_prompt_embeds": cond.pooled_embeds,
-            "negative_prompt_embeds": cond.negative_embeds,
-            "negative_pooled_prompt_embeds": cond.negative_pooled_embeds,
-        }
-    from compel import Compel, ReturnedEmbeddingsType
+    """Encode CLIP-L and CLIP-G separately. Dual-tokenizer Compel 2.6 hits empty_z."""
+    from compel import Compel
 
-    last = ReturnedEmbeddingsType.LAST_HIDDEN_STATES_NORMALIZED
+    kind = _compel_embeddings_type(clip_skip, sdxl=True)
     c1 = Compel(
         tokenizer=pipe.tokenizer,
         text_encoder=pipe.text_encoder,
-        returned_embeddings_type=last,
+        returned_embeddings_type=kind,
         truncate_long_prompts=False,
         device=device,
     )
     c2 = Compel(
         tokenizer=pipe.tokenizer_2,
         text_encoder=pipe.text_encoder_2,
-        returned_embeddings_type=last,
+        returned_embeddings_type=kind,
         requires_pooled=True,
         truncate_long_prompts=False,
         device=device,
@@ -678,15 +672,8 @@ def _encode_sdxl_prompts(pipe: Any, prompt: str, negative: str | None, clip_skip
     neg = negative or ""
     left = c1([prompt, neg])
     right, pooled = c2([prompt, neg])
-    if left.shape[1] != right.shape[1]:
-        n = max(left.shape[1], right.shape[1])
-        if left.shape[1] < n:
-            pad, _ = c2([""])
-            left = torch.cat([left, pad.repeat(left.shape[0], (n - left.shape[1]) // pad.shape[1], 1)], dim=1)
-        if right.shape[1] < n:
-            pad = c1([""])
-            right = torch.cat([right, pad.repeat(right.shape[0], (n - right.shape[1]) // pad.shape[1], 1)], dim=1)
-    embeds = torch.cat([left, right], dim=-1)
+    n = max(int(left.shape[1]), int(right.shape[1]))
+    embeds = torch.cat([_pad_seq(left, n), _pad_seq(right, n)], dim=-1)
     return {
         "prompt_embeds": embeds[0:1],
         "pooled_prompt_embeds": pooled[0:1],

@@ -93,6 +93,12 @@ class PipelineKindTests(unittest.TestCase):
                 pin = line.split("==", 1)[1].strip()
         self.assertIsNotNone(pin)
 
+    def test_dockerfile_copies_engine_helper_modules(self) -> None:
+        docker = Path(__file__).resolve().parents[3] / "Dockerfile"
+        text = docker.read_text()
+        self.assertIn("deploy/worker/engine/vae_path.py", text)
+        self.assertIn("deploy/worker/engine/adetailer.py", text)
+
     def test_anima_swap_does_not_call_from_single_file_without_config(self) -> None:
         src = Path(__file__).with_name("server.py").read_text()
         self.assertIn("anima_single_file_kwargs", src)

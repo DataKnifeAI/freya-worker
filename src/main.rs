@@ -388,13 +388,12 @@ async fn engine_unload(app: &App) -> Result<(), String> {
 }
 
 /// Drop weights from VRAM. Safe when nothing is loaded. Next generate reloads.
-async fn unload_engine(State(app): State<Arc<App>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    engine_unload(&app).await.map_err(|e| {
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": e })),
-        )
-    })?;
+async fn unload_engine(
+    State(app): State<Arc<App>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    engine_unload(&app)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))))?;
     Ok(Json(json!({
         "ok": true,
         "loadedInVram": false,

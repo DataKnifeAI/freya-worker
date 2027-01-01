@@ -196,6 +196,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/vae", get(list_vaes))
         .route("/v1/base-model", get(get_base_model).put(put_base_model))
         .route("/v1/stats", get(stats))
+        .route("/v1/unload", post(unload_engine))
         .route("/v1/images/generations", post(generate))
         .route("/v1/videos/generations", post(generate_video))
         .route("/v1/assets/install", post(install))
@@ -286,6 +287,10 @@ async fn build_stats(app: &App) -> Value {
             "baseModel": active.base_model,
             "loadedInVram": loaded_in_vram,
             "engine": engine_name,
+            "keepLoaded": engine
+                .as_ref()
+                .and_then(|e| e.get("keepLoaded").and_then(|v| v.as_bool()))
+                .unwrap_or(false),
         })
     };
     let disk = collect_path_disk(&app.models_dir);
@@ -363,6 +368,36 @@ async fn engine_health(app: &App) -> Option<Value> {
         Ok(resp) if resp.status().is_success() => resp.json::<Value>().await.ok(),
         _ => None,
     }
+}
+
+async fn engine_unload(app: &App) -> Result<(), String> {
+    if app.engine_url.is_empty() {
+        return Ok(());
+    }
+    let url = format!("{}/v1/unload", app.engine_url);
+    let resp = app
+        .http
+        .post(&url)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("engine unload {}", resp.status()));
+    }
+    Ok(())
+}
+
+/// Drop weights from VRAM. Safe when nothing is loaded. Next generate reloads.
+async fn unload_engine(
+    State(app): State<Arc<App>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    engine_unload(&app)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))))?;
+    Ok(Json(json!({
+        "ok": true,
+        "loadedInVram": false,
+    })))
 }
 
 /// Query NVIDIA GPUs via `nvidia-smi`. Returns `(vram, host)` JSON values (null if unavailable).
@@ -642,10 +677,8 @@ async fn put_base_model(
             )
         })?;
     *app.active.write().await = next.clone();
-    // Drop any previously loaded weights so the next generate picks up the new base.
-    if !app.engine_url.is_empty() {
-        let url = format!("{}/v1/unload", app.engine_url);
-        let _ = app.http.post(&url).send().await;
+    if let Err(e) = engine_unload(&app).await {
+        tracing::warn!(error = %e, "engine unload after base change");
     }
     info!(model = %next.model, base = ?next.base_model, "set active base model");
     let engine = if app.engine_url.is_empty() {
